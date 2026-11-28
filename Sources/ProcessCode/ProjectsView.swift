@@ -66,8 +66,8 @@ struct ProjectsView: View {
                     .onExitCommand { store.search = "" }
                 if store.isLoading { ProgressView().controlSize(.small).scaleEffect(0.7).frame(width: 16, height: 16) }
             }
-            .padding(.horizontal, 12)
-            .frame(height: 32)
+            .padding(.horizontal, 14)
+            .frame(height: Theme.barControlHeight)
             .glassEffect(.regular, in: Capsule())
             .padding(.horizontal, 24)
             .padding(.bottom, 8)
@@ -339,8 +339,8 @@ struct PlateButtonStyle: ButtonStyle {
                 .font(.system(size: 13, weight: prominent ? .semibold : .medium))
                 .foregroundStyle(prominent ? Theme.background : Theme.text)
                 .lineLimit(1)
-                .padding(.horizontal, 12)
-                .frame(height: 28)
+                .padding(.horizontal, glass ? 16 : 12)
+                .frame(height: glass ? Theme.barControlHeight : 28)
             Group {
                 if glass {
                     label

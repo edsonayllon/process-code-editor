@@ -41,8 +41,8 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         window.title = workspace.name
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
-        // An empty toolbar makes the title bar as tall as the app's own bars, which centres the
-        // window's buttons in them.
+        // An empty toolbar makes the title bar about as tall as the app's own bars; the window's
+        // buttons are then moved onto the bars' middle (followSystemButtons).
         window.toolbar = NSToolbar()
         window.toolbarStyle = .unified
         window.backgroundColor = Theme.backgroundNS
@@ -61,9 +61,44 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         super.init(window: window)
         window.delegate = self
         workspace.window = window
+        followSystemButtons()
     }
 
     required init?(coder: NSCoder) { fatalError() }
+
+    // MARK: The window's buttons
+
+    /// Watches the window's close, minimise and zoom buttons for AppKit laying them out again.
+    private var buttonObservers: [NSObjectProtocol] = []
+
+    /// macOS centres the window's buttons 26 points from the top, the middle of its own 52 point
+    /// title bar, and a taller toolbar doesn't move them. The app's top bar is taller than that, so
+    /// the buttons are put on its middle line instead, and back there each time AppKit moves them.
+    private func followSystemButtons() {
+        for kind in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
+            guard let button = window?.standardWindowButton(kind) else { continue }
+            button.postsFrameChangedNotifications = true
+            buttonObservers.append(NotificationCenter.default.addObserver(
+                forName: NSView.frameDidChangeNotification, object: button, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.centreSystemButtons() }
+                })
+        }
+        centreSystemButtons()
+    }
+
+    /// Puts each button's middle on the top bar's. A position, not a nudge, so running it again
+    /// changes nothing. In full screen the bar draws buttons of its own (`WindowButtons`).
+    private func centreSystemButtons() {
+        guard let window, !workspace.isFullScreen else { return }
+        let middle = window.frame.height - Theme.barHeight / 2
+        for kind in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
+            guard let button = window.standardWindowButton(kind), let superview = button.superview else { continue }
+            let y = superview.convert(NSPoint(x: 0, y: middle), from: nil).y - button.frame.height / 2
+            if abs(button.frame.origin.y - y) > 0.25 { button.setFrameOrigin(NSPoint(x: button.frame.origin.x, y: y)) }
+        }
+    }
+
+    func windowDidResize(_ notification: Notification) { centreSystemButtons() }
 
     /// Asks about running terminals before the window goes. Unsaved files are kept as drafts and
     /// reopened with the folder, so one is asked about only if its draft couldn't be kept.
@@ -175,6 +210,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
     /// back with the title bar, and SwiftUI then left the whole top bar out of the window.
     func windowDidExitFullScreen(_ notification: Notification) {
         (window?.contentView as? NSHostingView<WorkspaceView>)?.safeAreaRegions = []
+        centreSystemButtons()
     }
 
     func windowDidFailToEnterFullScreen(_ window: NSWindow) {

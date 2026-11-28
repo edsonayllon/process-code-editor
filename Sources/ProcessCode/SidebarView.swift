@@ -70,8 +70,8 @@ struct SidebarView: View {
                 .buttonStyle(.plain)
             }
         }
-        .padding(.horizontal, 10)
-        .frame(height: 30)
+        .padding(.horizontal, 12)
+        .frame(height: Theme.barControlHeight)
         .glassEffect(.regular, in: Capsule())
     }
 

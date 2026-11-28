@@ -115,7 +115,7 @@ struct TopBar: View {
                 // where the content does.
                 HStack(spacing: 8) {
                     WindowButtons(workspace: workspace)
-                        .frame(width: 54, height: 16)
+                        .frame(width: WindowButtons.width, height: 16)
                     if workspace.sidebarVisible { Spacer(minLength: 0) }
                     Button { workspace.sidebarVisible.toggle() } label: { Image(systemName: "sidebar.left") }
                         .buttonStyle(IconButtonStyle(glass: true))
@@ -124,8 +124,9 @@ struct TopBar: View {
                 .frame(width: workspace.sidebarVisible ? workspace.sidebarWidth - 12 - 19 : nil)
                 .padding(.trailing, workspace.sidebarVisible ? 17 : 0)
             } else if !workspace.sidebarVisible {
-                // Room for the window's buttons, which the sidebar otherwise holds.
-                Color.clear.frame(width: 64)
+                // Room for the window's buttons, which the sidebar otherwise holds: they start 19 in,
+                // as the strip's own do in full screen, so the sidebar's button lands in the same place.
+                Color.clear.frame(width: 19 - 12 + WindowButtons.width)
                 Button { workspace.sidebarVisible = true } label: { Image(systemName: "sidebar.left") }
                     .buttonStyle(IconButtonStyle(glass: true))
                     .help("Show Sidebar (⌘B)")
@@ -231,6 +232,10 @@ struct TopBar: View {
 /// system shows its own only while the menu bar is down, and these are always on screen.
 private struct WindowButtons: NSViewRepresentable {
     let workspace: Workspace
+    /// The system's spacing for a window with a full (unified) toolbar: 14 pt buttons, 23 pt apart.
+    /// The compact toolbar's 20 crowds them.
+    static let pitch: CGFloat = 23
+    static let width: CGFloat = pitch * 2 + 14
 
     final class Group: NSView {
         weak var workspace: Workspace?
@@ -250,7 +255,7 @@ private struct WindowButtons: NSViewRepresentable {
                 button.action = kind.1
                 // A full screen window can't be minimised.
                 if kind.0 == .miniaturizeButton { button.isEnabled = false }
-                button.setFrameOrigin(NSPoint(x: CGFloat(index) * 20, y: 0))
+                button.setFrameOrigin(NSPoint(x: CGFloat(index) * WindowButtons.pitch, y: 1))
                 addSubview(button)
             }
         }
@@ -280,7 +285,7 @@ private struct WindowButtons: NSViewRepresentable {
     }
 
     func makeNSView(context: Context) -> Group {
-        let group = Group(frame: NSRect(x: 0, y: 0, width: 54, height: 16))
+        let group = Group(frame: NSRect(x: 0, y: 0, width: WindowButtons.width, height: 16))
         group.workspace = workspace
         return group
     }
@@ -343,7 +348,7 @@ private struct DocumentControls: View {
             if document.isTeX {
                 switch document.build {
                 case .running:
-                    ProgressView().controlSize(.small).frame(width: 28, height: 28)
+                    ProgressView().controlSize(.small).frame(width: Theme.barControlHeight, height: Theme.barControlHeight)
                 case .failed(let log):
                     Button { showingLog = true } label: {
                         Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.deleted)
@@ -381,9 +386,9 @@ private struct DocumentControls: View {
     private func mode(_ mode: Document.Mode, icon: String, help: String) -> some View {
         Button { document.mode = mode } label: {
             Image(systemName: icon)
-                .font(.system(size: 12, weight: .medium))
+                .font(.system(size: 14, weight: .medium))
                 .foregroundStyle(document.mode == mode ? Theme.text : Theme.secondary)
-                .frame(width: 32, height: 24)
+                .frame(width: 40, height: Theme.barControlHeight - 4)
                 .background(Color.primary.opacity(document.mode == mode ? 0.12 : 0), in: Capsule())
                 .contentShape(Rectangle())
         }
@@ -413,9 +418,9 @@ private struct CompareControls: View {
     private func button(_ icon: String, help: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: icon)
-                .font(.system(size: 11, weight: .medium))
+                .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(Theme.text)
-                .frame(width: 32, height: 24)
+                .frame(width: 40, height: Theme.barControlHeight - 4)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -432,13 +437,13 @@ private struct AgentButton: View {
         HStack(spacing: 0) {
             Button { workspace.startAgent() } label: {
                 HStack(spacing: 6) {
-                    Image(systemName: "play.fill").font(.system(size: 10))
+                    Image(systemName: "play.fill").font(.system(size: 11))
                     Text(settings.agent?.name ?? "Choose Agent").font(.system(size: 13, weight: .medium))
                 }
                 .foregroundStyle(Theme.text)
-                .padding(.leading, 12)
-                .padding(.trailing, 8)
-                .frame(height: 28)
+                .padding(.leading, 14)
+                .padding(.trailing, 10)
+                .frame(height: Theme.barControlHeight)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -457,12 +462,12 @@ private struct AgentButton: View {
                 Divider()
                 Button("Other…") { NSApp.sendAction(#selector(AppDelegate.showSettings(_:)), to: nil, from: nil) }
             } label: {
-                Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold))
+                Image(systemName: "chevron.down").font(.system(size: 10, weight: .bold))
             }
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
             .foregroundStyle(Theme.secondary)
-            .frame(width: 28, height: 28)
+            .frame(width: 32, height: Theme.barControlHeight)
             .help("Choose which agent starts")
         }
         .padding(.leading, 2)

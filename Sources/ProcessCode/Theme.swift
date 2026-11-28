@@ -77,7 +77,12 @@ enum Theme {
     static let radius: CGFloat = 8
     static let smallRadius: CGFloat = 6
     /// The height of the bar at the top of the sidebar and of the content, and of the terminal's bar.
-    static let barHeight: CGFloat = 52
+    /// 4 more than the system's own 52, for a fuller bar; the window's buttons are moved to its
+    /// middle to match (`WorkspaceWindowController.centreSystemButtons`).
+    static let barHeight: CGFloat = 56
+    /// The height of the glass controls in the top bars: the system's full toolbar size (the unified
+    /// toolbar's), not the compact one's 28.
+    static let barControlHeight: CGFloat = 36
     static let rowHeight: CGFloat = 28
 
     // Syntax colours (GitHub light and dark).
@@ -150,10 +155,11 @@ struct IconButtonStyle: ButtonStyle {
         @Environment(\.isEnabled) private var enabled
 
         var body: some View {
+            let size = glass ? Theme.barControlHeight : 28
             let label = configuration.label
-                .font(.system(size: 13, weight: .medium))
+                .font(.system(size: glass ? 15 : 13, weight: .medium))
                 .foregroundStyle(active || hovering ? Theme.text : Theme.secondary)
-                .frame(width: 28, height: 28)
+                .frame(width: size, height: size)
             Group {
                 if glass {
                     label.glassEffect(.regular.tint(active ? Color.primary.opacity(0.12) : nil).interactive(enabled), in: Circle())
