@@ -245,7 +245,7 @@ private struct TreeRowView: View {
                 .frame(width: 10)
             Text(row.name)
                 .font(.system(size: 13))
-                .foregroundStyle(nameColor(state))
+                .foregroundStyle(nameColor(state, lit: selected || hovering))
                 .lineLimit(1)
                 .truncationMode(.middle)
             Spacer(minLength: 4)
@@ -289,10 +289,13 @@ private struct TreeRowView: View {
         }
     }
 
-    private func nameColor(_ state: GitState?) -> Color {
-        guard let state else { return Theme.text }
+    /// A name with no git colour is in secondary text until it's pointed at or selected, so the
+    /// sidebar steps back and the code is the strongest text in the window.
+    private func nameColor(_ state: GitState?, lit: Bool) -> Color {
+        let plain = lit ? Theme.text : Theme.secondary
+        guard let state else { return plain }
         if state == .ignored { return Theme.tertiary }
-        return row.isDirectory ? Theme.text : state.color
+        return row.isDirectory ? plain : state.color
     }
 
     private func copy(_ text: String) {
@@ -315,7 +318,7 @@ private struct PathRow: View {
         HStack(spacing: 8) {
             Text(path.lastComponent + (path.hasSuffix("/") ? "/" : ""))
                 .font(.system(size: 13))
-                .foregroundStyle(state.map { $0 == .ignored ? Theme.tertiary : $0.color } ?? Theme.text)
+                .foregroundStyle(state.map { $0 == .ignored ? Theme.tertiary : $0.color } ?? (selected || hovering ? Theme.text : Theme.secondary))
                 .strikethrough(state == .deleted)
                 .lineLimit(1)
                 .layoutPriority(1)

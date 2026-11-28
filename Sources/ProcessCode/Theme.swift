@@ -34,16 +34,22 @@ extension NSColor {
 /// the dark git colours are softer tints of GitHub's hues.
 enum Theme {
     // Surfaces
-    static let backgroundNS = NSColor(light: 0xffffff, dark: 0x171918)
-    static let sidebarNS = NSColor(light: 0xf5f6f5, dark: 0x1d1f1e)
-    static let borderNS = NSColor(light: 0xdcdfdd, dark: 0x303432)
+    /// The surface you work on is the lighter one in both appearances, and the sidebar the darker,
+    /// so the eye goes to the work. In dark mode the two are 0.07 apart in OKLCH lightness.
+    static let backgroundNS = NSColor(light: 0xffffff, dark: 0x252726)
+    static let sidebarNS = NSColor(light: 0xf5f6f5, dark: 0x151716)
+    /// A raised plate inside the content: code blocks in a preview, the margin round a PDF's pages.
+    /// In dark mode a step (OKLCH L +0.025) above the content.
+    static let panelNS = NSColor(light: 0xf5f6f5, dark: 0x2b2d2c)
+    static let borderNS = NSColor(light: 0xdcdfdd, dark: 0x3a3e3c)
     /// The accent, washed into the surface.
     static let selectionNS = NSColor(light: 0xdfe2fd, dark: 0x343a66)
 
     // Text
     static let textNS = NSColor(light: 0x1f2328, dark: 0xdcdfdd)
     static let secondaryNS = NSColor(light: 0x59636e, dark: 0x9a9f9c)
-    static let tertiaryNS = NSColor(light: 0x8a929b, dark: 0x808582)
+    /// Keeps 4.5:1 against the content in both appearances.
+    static let tertiaryNS = NSColor(light: 0x8a929b, dark: 0x8a8f8c)
 
     // The accent is the icon's periwinkle (scripts/make-icon.swift), darkened in light mode to stay legible.
     // It marks where you are: the caret, the selection, the project that's open.
