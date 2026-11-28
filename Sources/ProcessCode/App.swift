@@ -87,12 +87,16 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
     }
 
     /// Puts each button's middle on the top bar's. A position, not a nudge, so running it again
-    /// changes nothing. In full screen the bar draws buttons of its own (`WindowButtons`).
+    /// changes nothing. In full screen the bar draws buttons of its own (`WindowButtons`). While
+    /// the window goes in or out of full screen the buttons are still in the toolbar's strip, a
+    /// window of its own, where this window's height means nothing, so they're left to AppKit
+    /// until they're back (windowDidExitFullScreen).
     private func centreSystemButtons() {
         guard let window, !workspace.isFullScreen else { return }
         let middle = window.frame.height - Theme.barHeight / 2
         for kind in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
-            guard let button = window.standardWindowButton(kind), let superview = button.superview else { continue }
+            guard let button = window.standardWindowButton(kind), button.window === window,
+                  let superview = button.superview else { continue }
             let y = superview.convert(NSPoint(x: 0, y: middle), from: nil).y - button.frame.height / 2
             if abs(button.frame.origin.y - y) > 0.25 { button.setFrameOrigin(NSPoint(x: button.frame.origin.x, y: y)) }
         }
@@ -228,9 +232,13 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         titleBar?.removeFromSuperview()
         titleBar = nil
         setSystemButtons(hidden: false)
+        // After a failed entry nothing else puts the buttons back on the bar's middle.
+        centreSystemButtons()
     }
 
     func windowWillClose(_ notification: Notification) {
+        buttonObservers.forEach(NotificationCenter.default.removeObserver)
+        buttonObservers = []
         workspace.close()
         onClose?(self)
     }
