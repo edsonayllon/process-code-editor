@@ -241,6 +241,47 @@ final class ThemeTests: AppTestCase {
     }
 }
 
+/// The system's close, minimise and zoom buttons in a window, which the app moves onto the middle
+/// of its own top bar. A macOS that lays them out some other way fails here, not on screen.
+final class WindowButtonTests: AppTestCase {
+    @MainActor
+    func testButtonsSitOnTheBarsMiddleAndTheBarKnowsWhereTheyEnd() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let remembers = Workspace.remembersState
+        Workspace.remembersState = false
+        defer { Workspace.remembersState = remembers }
+        let workspace = Workspace(root: root, launchAgent: false)
+        let controller = WorkspaceWindowController(workspace: workspace)
+        let window = try XCTUnwrap(controller.window)
+        defer { window.close() }
+        window.orderFront(nil)
+
+        func settle() { RunLoop.main.run(until: Date().addingTimeInterval(0.3)) }
+        func check(_ when: String) {
+            var end: CGFloat = 0
+            for kind in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
+                guard let button = window.standardWindowButton(kind) else { return XCTFail("no \(kind) button") }
+                let frame = button.convert(button.bounds, to: nil)
+                XCTAssertEqual(window.frame.height - frame.midY, Theme.barHeight / 2, accuracy: 0.5, "\(kind) \(when)")
+                end = max(end, frame.maxX)
+            }
+            XCTAssertEqual(workspace.windowButtonsEnd, end, accuracy: 0.5, "the bar's room for the buttons \(when)")
+        }
+
+        settle()
+        check("when the window opens")
+        window.setFrame(window.frame.insetBy(dx: 100, dy: 80), display: true)
+        settle()
+        check("after a resize")
+        window.toolbarStyle = .unifiedCompact
+        window.toolbarStyle = .unified
+        settle()
+        check("after the toolbar is laid out again")
+    }
+}
+
 final class LatexTests: AppTestCase {
     func testReadsLatexWorkshopRecipe() throws {
         let settings = """

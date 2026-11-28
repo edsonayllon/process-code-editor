@@ -124,9 +124,9 @@ struct TopBar: View {
                 .frame(width: workspace.sidebarVisible ? workspace.sidebarWidth - 12 - 19 : nil)
                 .padding(.trailing, workspace.sidebarVisible ? 17 : 0)
             } else if !workspace.sidebarVisible {
-                // Room for the window's buttons, which the sidebar otherwise holds: they start 19 in,
-                // as the strip's own do in full screen, so the sidebar's button lands in the same place.
-                Color.clear.frame(width: 19 - 12 + WindowButtons.width)
+                // Room for the window's buttons, which the sidebar otherwise holds, measured where
+                // AppKit put them, so the sidebar's button follows them at the bar's spacing.
+                Color.clear.frame(width: max(0, workspace.windowButtonsEnd - 12))
                 Button { workspace.sidebarVisible = true } label: { Image(systemName: "sidebar.left") }
                     .buttonStyle(IconButtonStyle(glass: true))
                     .help("Show Sidebar (⌘B)")

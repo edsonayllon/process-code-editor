@@ -69,6 +69,9 @@ final class Workspace: ObservableObject {
     @Published var sidebarWidth: CGFloat = 256
     /// In full screen the window's buttons and the top bar are in a strip above the content.
     @Published var isFullScreen = false
+    /// How far in from the window's left edge its close, minimise and zoom buttons end, as AppKit
+    /// places them (WorkspaceWindowController.centreSystemButtons). 79 on macOS 27: 19 in, 23 apart.
+    @Published var windowButtonsEnd: CGFloat = 79
     @Published var selectedPath: String?
     @Published var filter = "" { didSet { updateFilter() } }
     @Published var filterResults: [String] = []
