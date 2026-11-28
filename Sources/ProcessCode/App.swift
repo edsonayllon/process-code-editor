@@ -46,7 +46,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         window.toolbar = NSToolbar()
         window.toolbarStyle = .unified
         window.backgroundColor = Theme.backgroundNS
-        window.minSize = NSSize(width: 720, height: 420)
+        window.minSize = Workspace.minWindowSize
         window.tabbingMode = .disallowed
         window.isReleasedWhenClosed = false
         window.representedURL = workspace.root

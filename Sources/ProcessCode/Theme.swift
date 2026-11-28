@@ -92,6 +92,10 @@ enum Theme {
     /// toolbar's), not the compact one's 28.
     static let barControlHeight: CGFloat = 36
     static let rowHeight: CGFloat = 28
+    /// The least width of the content beside the sidebar: what the top bar needs at its fullest (a
+    /// LaTeX file whose build failed), with the folder's name and the agent's button at their
+    /// smallest (TopBarTests). The sidebar can't be dragged, nor the window narrowed, past it.
+    static let minContentWidth: CGFloat = 460
 
     // Syntax colours (GitHub light and dark).
     static func syntaxColor(_ token: Token) -> NSColor {

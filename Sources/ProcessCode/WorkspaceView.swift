@@ -35,7 +35,7 @@ struct WorkspaceView: View {
                         switch phase {
                         case .began: dragStartWidth = workspace.sidebarWidth
                         case .moved(let right):
-                            workspace.sidebarWidth = min(max(dragStartWidth + right, 200), min(480, window.size.width - 320))
+                            workspace.sidebarWidth = min(max(dragStartWidth + right, 200), min(480, window.size.width - Theme.minContentWidth))
                         case .ended: workspace.saveState()
                         }
                     }
@@ -138,9 +138,10 @@ struct TopBar: View {
                 .foregroundStyle(Theme.text)
                 .lineLimit(1)
                 .truncationMode(.middle)
-                // As wide as the name, up to a limit past which it's cut short in the middle.
-                .frame(maxWidth: 220, alignment: .leading)
-                .fixedSize(horizontal: true, vertical: false)
+                // As wide as the name, up to a limit past which it's cut short in the middle, and
+                // shorter still when the bar runs out of room. Ahead of the tabs, which scroll.
+                .frame(minWidth: 48, maxWidth: 220, alignment: .leading)
+                .layoutPriority(1)
                 .padding(.leading, 8)
                 .allowsHitTesting(false)
             if workspace.documents.isEmpty {
@@ -187,7 +188,8 @@ struct TopBar: View {
             if workspace.editorShown, let first = workspace.activeDocument?.video, let second = workspace.sideDocument?.video {
                 CompareControls(first: first, second: second)
             }
-            AgentButton(workspace: workspace)
+            // Keeps its name until the folder's has shrunk as far as it goes.
+            AgentButton(workspace: workspace).layoutPriority(2)
             Button { workspace.toggleTerminal() } label: { Image(systemName: "rectangle.bottomthird.inset.filled") }
                 .buttonStyle(IconButtonStyle(active: workspace.terminalVisible, glass: true))
                 .disabled(workspace.documents.isEmpty)
@@ -436,9 +438,13 @@ private struct AgentButton: View {
     var body: some View {
         HStack(spacing: 0) {
             Button { workspace.startAgent() } label: {
-                HStack(spacing: 6) {
+                // Just the symbol when the bar runs out of room; the tooltip still names the agent.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "play.fill").font(.system(size: 11))
+                        Text(settings.agent?.name ?? "Choose Agent").font(.system(size: 13, weight: .medium)).fixedSize()
+                    }
                     Image(systemName: "play.fill").font(.system(size: 11))
-                    Text(settings.agent?.name ?? "Choose Agent").font(.system(size: 13, weight: .medium))
                 }
                 .foregroundStyle(Theme.text)
                 .padding(.leading, 14)

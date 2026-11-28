@@ -317,6 +317,55 @@ final class WindowButtonTests: AppTestCase {
     }
 }
 
+/// The bar across the top of the content, at the least width the content can have.
+final class TopBarTests: AppTestCase {
+    @MainActor
+    func testTheFullestBarFitsTheNarrowestContent() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("a-folder-with-a-long-name-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let paper = root.appendingPathComponent("paper.tex"), notes = root.appendingPathComponent("notes.md")
+        try "\\documentclass{article}".write(to: paper, atomically: true, encoding: .utf8)
+        try "# Notes".write(to: notes, atomically: true, encoding: .utf8)
+        let workspace = Workspace(root: root, launchAgent: false)
+        defer { workspace.close() }
+        workspace.open(notes)
+        workspace.open(paper)
+        let document = try XCTUnwrap(workspace.activeDocument)
+        XCTAssertTrue(document.isTeX)
+        document.build = .failed("! Undefined control sequence.")
+
+        let bar = NSHostingController(rootView: TopBar(workspace: workspace))
+        func width(at proposed: CGFloat) -> CGFloat { bar.sizeThatFits(in: CGSize(width: proposed, height: Theme.barHeight)).width }
+        XCTAssertLessThanOrEqual(width(at: Theme.minContentWidth), Theme.minContentWidth, "the bar overflows the narrowest content")
+        XCTAssertLessThanOrEqual(width(at: 1200), 1200)
+        // Not so wide a minimum that it costs the sidebar room for nothing.
+        XCTAssertGreaterThan(width(at: Theme.minContentWidth - 40), Theme.minContentWidth - 40, "the minimum could be smaller")
+    }
+
+    /// The window can't be made narrower than the sidebar and the content's least width.
+    @MainActor
+    func testTheWindowKeepsRoomForTheContent() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let workspace = Workspace(root: root, launchAgent: false)
+        defer { workspace.close() }
+        workspace.sidebarWidth = 480
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 800, height: 600), styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        workspace.window = window
+        XCTAssertEqual(workspace.sidebarWidth, 800 - Theme.minContentWidth, "a sidebar kept from a wider window gives way")
+        workspace.sidebarWidth = 300
+        XCTAssertEqual(window.minSize.width, 300 + Theme.minContentWidth)
+        workspace.sidebarWidth = 200
+        XCTAssertEqual(window.minSize.width, Workspace.minWindowSize.width, "never below the window's own least width")
+        workspace.sidebarWidth = 300
+        workspace.sidebarVisible = false
+        XCTAssertEqual(window.minSize.width, Workspace.minWindowSize.width)
+    }
+}
+
 final class LatexTests: AppTestCase {
     func testReadsLatexWorkshopRecipe() throws {
         let settings = """
