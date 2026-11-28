@@ -227,6 +227,23 @@ private struct ModeTab: View {
     }
 }
 
+/// How a file's name is drawn in the tree and in the changes and search lists.
+enum SidebarName {
+    /// A name with no git colour is in secondary text until it's pointed at or selected, so the
+    /// sidebar steps back and the code is the strongest text in the window. `tinted` is false for
+    /// a folder in the tree, which shows its state with a dot instead.
+    static func color(_ state: GitState?, lit: Bool, tinted: Bool = true) -> Color {
+        let plain = lit ? Theme.text : Theme.secondary
+        guard let state else { return plain }
+        if state == .ignored { return Theme.tertiary }
+        return tinted ? state.color : plain
+    }
+
+    /// An ignored name is in italics as well: its tertiary is too near the plain names' secondary
+    /// to tell the two apart by colour, and it has no letter.
+    static func isItalic(_ state: GitState?) -> Bool { state == .ignored }
+}
+
 /// A file or folder in the tree. Dragging it onto the terminal types its path, as from Finder.
 private struct TreeRowView: View {
     let row: TreeRow
@@ -245,7 +262,8 @@ private struct TreeRowView: View {
                 .frame(width: 10)
             Text(row.name)
                 .font(.system(size: 13))
-                .foregroundStyle(nameColor(state, lit: selected || hovering))
+                .italic(SidebarName.isItalic(state))
+                .foregroundStyle(SidebarName.color(state, lit: selected || hovering, tinted: !row.isDirectory))
                 .lineLimit(1)
                 .truncationMode(.middle)
             Spacer(minLength: 4)
@@ -289,15 +307,6 @@ private struct TreeRowView: View {
         }
     }
 
-    /// A name with no git colour is in secondary text until it's pointed at or selected, so the
-    /// sidebar steps back and the code is the strongest text in the window.
-    private func nameColor(_ state: GitState?, lit: Bool) -> Color {
-        let plain = lit ? Theme.text : Theme.secondary
-        guard let state else { return plain }
-        if state == .ignored { return Theme.tertiary }
-        return row.isDirectory ? plain : state.color
-    }
-
     private func copy(_ text: String) {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
@@ -318,7 +327,8 @@ private struct PathRow: View {
         HStack(spacing: 8) {
             Text(path.lastComponent + (path.hasSuffix("/") ? "/" : ""))
                 .font(.system(size: 13))
-                .foregroundStyle(state.map { $0 == .ignored ? Theme.tertiary : $0.color } ?? (selected || hovering ? Theme.text : Theme.secondary))
+                .italic(SidebarName.isItalic(state))
+                .foregroundStyle(SidebarName.color(state, lit: selected || hovering))
                 .strikethrough(state == .deleted)
                 .lineLimit(1)
                 .layoutPriority(1)

@@ -197,6 +197,50 @@ final class MarkdownTests: AppTestCase {
     }
 }
 
+final class ThemeTests: AppTestCase {
+    /// WCAG contrast ratio of two colours, resolved for one appearance.
+    private func contrast(_ a: NSColor, _ b: NSColor, in appearance: NSAppearance) -> Double {
+        func luminance(_ color: NSColor) -> Double {
+            var result = 0.0
+            appearance.performAsCurrentDrawingAppearance {
+                guard let c = color.usingColorSpace(.sRGB) else { return }
+                let linear = [c.redComponent, c.greenComponent, c.blueComponent].map { v -> Double in
+                    v <= 0.04045 ? Double(v) / 12.92 : pow((Double(v) + 0.055) / 1.055, 2.4)
+                }
+                result = 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+            }
+            return result
+        }
+        let (x, y) = (luminance(a), luminance(b))
+        return (max(x, y) + 0.05) / (min(x, y) + 0.05)
+    }
+
+    func testTextKeepsContrastOnEverySurface() {
+        let texts: [(String, NSColor)] = [("text", Theme.textNS), ("secondary", Theme.secondaryNS), ("tertiary", Theme.tertiaryNS)]
+        let surfaces: [(String, NSColor)] = [("content", Theme.backgroundNS), ("sidebar", Theme.sidebarNS)]
+        for name in [NSAppearance.Name.aqua, .darkAqua] {
+            let appearance = NSAppearance(named: name)!
+            for (text, fg) in texts {
+                for (surface, bg) in surfaces {
+                    let ratio = contrast(fg, bg, in: appearance)
+                    XCTAssertGreaterThanOrEqual(ratio, 4.5, "\(text) on \(surface) in \(name.rawValue): \(ratio)")
+                }
+            }
+        }
+    }
+
+    func testIgnoredNamesStandApartFromPlainOnes() {
+        XCTAssertEqual(SidebarName.color(nil, lit: false), Theme.secondary, "a plain name steps back")
+        XCTAssertEqual(SidebarName.color(nil, lit: true), Theme.text, "and comes forward when pointed at")
+        XCTAssertEqual(SidebarName.color(.ignored, lit: false), Theme.tertiary)
+        XCTAssertTrue(SidebarName.isItalic(.ignored), "colour alone is too close to a plain name's")
+        XCTAssertFalse(SidebarName.isItalic(nil))
+        XCTAssertFalse(SidebarName.isItalic(.modified))
+        XCTAssertEqual(SidebarName.color(.modified, lit: false), Theme.modified)
+        XCTAssertEqual(SidebarName.color(.modified, lit: false, tinted: false), Theme.secondary, "a folder shows its state with a dot")
+    }
+}
+
 final class LatexTests: AppTestCase {
     func testReadsLatexWorkshopRecipe() throws {
         let settings = """

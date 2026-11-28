@@ -48,8 +48,8 @@ enum Theme {
     // Text
     static let textNS = NSColor(light: 0x1f2328, dark: 0xdcdfdd)
     static let secondaryNS = NSColor(light: 0x59636e, dark: 0x9a9f9c)
-    /// Keeps 4.5:1 against the content in both appearances.
-    static let tertiaryNS = NSColor(light: 0x8a929b, dark: 0x8a8f8c)
+    /// Keeps 4.5:1 against the content and the sidebar in both appearances (ThemeTests).
+    static let tertiaryNS = NSColor(light: 0x68717c, dark: 0x8a8f8c)
 
     // The accent is the icon's periwinkle (scripts/make-icon.swift), darkened in light mode to stay legible.
     // It marks where you are: the caret, the selection, the project that's open.
