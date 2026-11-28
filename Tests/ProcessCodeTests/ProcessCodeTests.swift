@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import ProcessCode
 
@@ -215,6 +216,39 @@ final class ThemeTests: AppTestCase {
         return (max(x, y) + 0.05) / (min(x, y) + 0.05)
     }
 
+    /// A row's plate: the text colour at `opacity`, over `surface`.
+    private func plate(_ opacity: Double, over surface: NSColor, in appearance: NSAppearance) -> NSColor {
+        var result = surface
+        appearance.performAsCurrentDrawingAppearance {
+            guard let top = NSColor(Color.primary).usingColorSpace(.sRGB), let bottom = surface.usingColorSpace(.sRGB) else { return }
+            let a = top.alphaComponent * opacity
+            result = NSColor(srgbRed: top.redComponent * a + bottom.redComponent * (1 - a),
+                             green: top.greenComponent * a + bottom.greenComponent * (1 - a),
+                             blue: top.blueComponent * a + bottom.blueComponent * (1 - a), alpha: 1)
+        }
+        return result
+    }
+
+    /// Text and secondary are what a selected or hovered row draws on its plate; tertiary moves up
+    /// to secondary there (`Theme.tertiary(lit:)`).
+    func testTextKeepsContrastOnRowPlates() {
+        let texts: [(String, NSColor)] = [("text", Theme.textNS), ("secondary", Theme.secondaryNS)]
+        for name in [NSAppearance.Name.aqua, .darkAqua] {
+            let appearance = NSAppearance(named: name)!
+            for (surface, bg) in [("content", Theme.backgroundNS), ("sidebar", Theme.sidebarNS)] {
+                for (state, opacity) in [("selected", Theme.selectedPlate), ("hovered", Theme.hoverPlate)] {
+                    let back = plate(opacity, over: bg, in: appearance)
+                    for (text, fg) in texts {
+                        let ratio = contrast(fg, back, in: appearance)
+                        XCTAssertGreaterThanOrEqual(ratio, 4.5, "\(text) on a \(state) row over the \(surface) in \(name.rawValue): \(ratio)")
+                    }
+                }
+            }
+        }
+        XCTAssertEqual(Theme.tertiary(lit: true), Theme.secondary)
+        XCTAssertEqual(Theme.tertiary(lit: false), Theme.tertiary)
+    }
+
     func testTextKeepsContrastOnEverySurface() {
         let texts: [(String, NSColor)] = [("text", Theme.textNS), ("secondary", Theme.secondaryNS), ("tertiary", Theme.tertiaryNS)]
         let surfaces: [(String, NSColor)] = [("content", Theme.backgroundNS), ("sidebar", Theme.sidebarNS)]
@@ -233,6 +267,7 @@ final class ThemeTests: AppTestCase {
         XCTAssertEqual(SidebarName.color(nil, lit: false), Theme.secondary, "a plain name steps back")
         XCTAssertEqual(SidebarName.color(nil, lit: true), Theme.text, "and comes forward when pointed at")
         XCTAssertEqual(SidebarName.color(.ignored, lit: false), Theme.tertiary)
+        XCTAssertEqual(SidebarName.color(.ignored, lit: true), Theme.secondary, "tertiary is too faint on a row's plate")
         XCTAssertTrue(SidebarName.isItalic(.ignored), "colour alone is too close to a plain name's")
         XCTAssertFalse(SidebarName.isItalic(nil))
         XCTAssertFalse(SidebarName.isItalic(.modified))

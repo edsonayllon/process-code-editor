@@ -329,7 +329,7 @@ struct Tab: View {
         .padding(.leading, 10)
         .padding(.trailing, 4)
         .frame(height: 28)
-        .background(Color.primary.opacity(selected ? 0.1 : (hovering ? 0.05 : 0)), in: RoundedRectangle(cornerRadius: Theme.smallRadius))
+        .background(Color.primary.opacity(selected ? Theme.selectedPlate : (hovering ? Theme.hoverPlate : 0)), in: RoundedRectangle(cornerRadius: Theme.smallRadius))
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .onTapGesture(perform: select)

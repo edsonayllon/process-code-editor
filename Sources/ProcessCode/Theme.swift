@@ -44,11 +44,17 @@ enum Theme {
     static let borderNS = NSColor(light: 0xdcdfdd, dark: 0x3a3e3c)
     /// The accent, washed into the surface.
     static let selectionNS = NSColor(light: 0xdfe2fd, dark: 0x343a66)
+    /// The plate behind a selected row or tab, and a hovered one: the text colour (`Color.primary`)
+    /// at these opacities. Only text and secondary are drawn on them (ThemeTests).
+    static let selectedPlate = 0.1
+    static let hoverPlate = 0.05
 
     // Text
     static let textNS = NSColor(light: 0x1f2328, dark: 0xdcdfdd)
-    static let secondaryNS = NSColor(light: 0x59636e, dark: 0x9a9f9c)
-    /// Keeps 4.5:1 against the content and the sidebar in both appearances (ThemeTests).
+    /// Keeps 4.5:1 on a selected row's plate too.
+    static let secondaryNS = NSColor(light: 0x59636e, dark: 0xa5aaa7)
+    /// Keeps 4.5:1 against the content and the sidebar in both appearances (ThemeTests), but not on
+    /// a row's plate: a selected or hovered row uses secondary instead.
     static let tertiaryNS = NSColor(light: 0x68717c, dark: 0x8a8f8c)
 
     // The accent is the icon's periwinkle (scripts/make-icon.swift), darkened in light mode to stay legible.
@@ -67,6 +73,8 @@ enum Theme {
     static let text = Color(nsColor: textNS)
     static let secondary = Color(nsColor: secondaryNS)
     static let tertiary = Color(nsColor: tertiaryNS)
+    /// Tertiary, or secondary on a selected or hovered row's plate, where tertiary is too faint to read.
+    static func tertiary(lit: Bool) -> Color { lit ? secondary : tertiary }
     static let accent = Color(nsColor: accentNS)
     /// The accent as a fill behind white, for the system's switches and pickers.
     static let accentFill = Color(nsColor: NSColor(light: 0x4f5bd5, dark: 0x6f7ae8))

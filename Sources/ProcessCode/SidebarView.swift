@@ -219,7 +219,7 @@ private struct ModeTab: View {
             .foregroundStyle(selected ? Theme.text : (hovering ? Theme.text : Theme.secondary))
             .padding(.horizontal, 8)
             .frame(height: 24)
-            .background(Color.primary.opacity(selected ? 0.1 : 0), in: RoundedRectangle(cornerRadius: Theme.smallRadius))
+            .background(Color.primary.opacity(selected ? Theme.selectedPlate : 0), in: RoundedRectangle(cornerRadius: Theme.smallRadius))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -230,12 +230,13 @@ private struct ModeTab: View {
 /// How a file's name is drawn in the tree and in the changes and search lists.
 enum SidebarName {
     /// A name with no git colour is in secondary text until it's pointed at or selected, so the
-    /// sidebar steps back and the code is the strongest text in the window. `tinted` is false for
-    /// a folder in the tree, which shows its state with a dot instead.
+    /// sidebar steps back and the code is the strongest text in the window. An ignored name is a
+    /// step quieter, tertiary, and secondary on a row's plate, where tertiary is too faint to read.
+    /// `tinted` is false for a folder in the tree, which shows its state with a dot instead.
     static func color(_ state: GitState?, lit: Bool, tinted: Bool = true) -> Color {
         let plain = lit ? Theme.text : Theme.secondary
         guard let state else { return plain }
-        if state == .ignored { return Theme.tertiary }
+        if state == .ignored { return Theme.tertiary(lit: lit) }
         return tinted ? state.color : plain
     }
 
@@ -280,7 +281,7 @@ private struct TreeRowView: View {
         .padding(.leading, 8 + CGFloat(row.depth) * 12)
         .padding(.trailing, 8)
         .frame(height: Theme.rowHeight)
-        .background(Color.primary.opacity(selected ? 0.1 : (hovering ? 0.05 : 0)), in: RoundedRectangle(cornerRadius: Theme.smallRadius))
+        .background(Color.primary.opacity(selected ? Theme.selectedPlate : (hovering ? Theme.hoverPlate : 0)), in: RoundedRectangle(cornerRadius: Theme.smallRadius))
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .onDrag { NSItemProvider(object: row.url as NSURL) }
@@ -334,7 +335,7 @@ private struct PathRow: View {
                 .layoutPriority(1)
             Text(directory)
                 .font(.system(size: 11))
-                .foregroundStyle(Theme.tertiary)
+                .foregroundStyle(Theme.tertiary(lit: selected || hovering))
                 .lineLimit(1)
                 .truncationMode(.head)
             Spacer(minLength: 4)
@@ -346,7 +347,7 @@ private struct PathRow: View {
         }
         .padding(.horizontal, 12)
         .frame(height: Theme.rowHeight)
-        .background(Color.primary.opacity(selected ? 0.1 : (hovering ? 0.05 : 0)), in: RoundedRectangle(cornerRadius: Theme.smallRadius))
+        .background(Color.primary.opacity(selected ? Theme.selectedPlate : (hovering ? Theme.hoverPlate : 0)), in: RoundedRectangle(cornerRadius: Theme.smallRadius))
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .onDrag { NSItemProvider(object: url as NSURL) }

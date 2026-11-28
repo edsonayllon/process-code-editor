@@ -253,7 +253,7 @@ private struct ProjectRow: View {
             if isPrivate == true {
                 Image(systemName: "lock")
                     .font(.system(size: 10))
-                    .foregroundStyle(Theme.tertiary)
+                    .foregroundStyle(Theme.tertiary(lit: selected || hovering))
                     .help("Private on GitHub")
             }
             if isOpen {
@@ -263,17 +263,17 @@ private struct ProjectRow: View {
             if !project.isRepository {
                 Text("no git")
                     .font(.system(size: 11))
-                    .foregroundStyle(Theme.tertiary)
+                    .foregroundStyle(Theme.tertiary(lit: selected || hovering))
             } else if project.canPublish {
                 Text("not on GitHub")
                     .font(.system(size: 11))
-                    .foregroundStyle(Theme.tertiary)
+                    .foregroundStyle(Theme.tertiary(lit: selected || hovering))
                     .help("Publish it from the right-click menu")
             }
             if project.isExternal {
                 Text((((project.path as NSString).deletingLastPathComponent) as NSString).abbreviatingWithTildeInPath)
                     .font(.system(size: 11))
-                    .foregroundStyle(Theme.tertiary)
+                    .foregroundStyle(Theme.tertiary(lit: selected || hovering))
                     .lineLimit(1)
                     .truncationMode(.head)
             }
@@ -302,12 +302,12 @@ private struct ProjectRow: View {
             Text(project.activity == .distantPast ? "" : Project.age(of: project.activity))
                 .font(.system(size: 11))
                 .monospacedDigit()
-                .foregroundStyle(Theme.tertiary)
+                .foregroundStyle(Theme.tertiary(lit: selected || hovering))
                 .frame(width: 32, alignment: .trailing)
         }
         .padding(.horizontal, 12)
         .frame(height: 36)
-        .background(Color.primary.opacity(selected ? 0.1 : (hovering ? 0.05 : 0)), in: RoundedRectangle(cornerRadius: Theme.radius))
+        .background(Color.primary.opacity(selected ? Theme.selectedPlate : (hovering ? Theme.hoverPlate : 0)), in: RoundedRectangle(cornerRadius: Theme.radius))
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .onTapGesture(perform: action)
