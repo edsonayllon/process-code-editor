@@ -317,6 +317,72 @@ final class WindowButtonTests: AppTestCase {
     }
 }
 
+/// Where the tabs sit as they scroll: piled at the ends and beside the active tab, which stays in
+/// the track, as in Finder.
+final class TabLayoutTests: AppTestCase {
+    private func layout(_ total: Int, active: Int?, room: CGFloat, offset: CGFloat = 0) -> TabLayout {
+        TabLayout.make(total: total, active: active, room: room, offset: offset, minWidth: 120, maxWidth: 220)
+    }
+
+    func testAllFitShareTheRoomSideBySide() {
+        let l = layout(3, active: 1, room: 900)
+        XCTAssertEqual(l.width, 220)
+        XCTAssertEqual(l.maxOffset, 0)
+        XCTAssertEqual(l.slots.map(\.x), [0, 220, 440])
+        XCTAssertEqual(l.slots.map(\.shown), [220, 220, 220])
+    }
+
+    func testEveryScrollKeepsTheTabsInTheTrackWithoutOverlap() {
+        for total in [6, 12, 40] {
+            for active in [0, total / 2, total - 1, nil] {
+                let room: CGFloat = 700
+                let maxOffset = layout(total, active: active, room: room).maxOffset
+                for step in 0...20 {
+                    let offset = maxOffset * CGFloat(step) / 20
+                    let l = layout(total, active: active, room: room, offset: offset)
+                    let label = "total \(total), active \(String(describing: active)), offset \(offset)"
+                    var end: CGFloat = 0
+                    for slot in l.slots {
+                        XCTAssertGreaterThanOrEqual(slot.x, 0, label)
+                        XCTAssertLessThanOrEqual(slot.x + l.width, room + 0.001, label)
+                        XCTAssertGreaterThanOrEqual(slot.shown, 0, label)
+                        if slot.shown > 0 {
+                            XCTAssertGreaterThanOrEqual(slot.lo, end - 0.001, "\(label): parts overlap")
+                            end = slot.hi
+                        }
+                    }
+                    if let active { XCTAssertEqual(l.slots[active].shown, l.width, "\(label): the active tab is whole") }
+                    XCTAssertEqual(l.slots.filter { $0.shown >= l.width - 0.001 }.count >= min(total, 4), true, "\(label): too few whole tabs")
+                }
+            }
+        }
+    }
+
+    func testTheLastTabActiveStaysAtTheEndWithAPileBeforeIt() {
+        // As in Finder: scrolled to the start, the active last tab holds the end of the track, and
+        // the tabs between pile up against it as slivers.
+        let l = layout(12, active: 11, room: 700)
+        XCTAssertEqual(l.slots[11].x, 700 - l.width)
+        XCTAssertEqual(l.slots[0].x, 0)
+        let slivers = l.slots.filter { $0.shown > 0 && $0.shown <= TabLayout.sliver + 0.001 }
+        XCTAssertEqual(slivers.count, TabLayout.maxSlivers)
+        // Scrolled to the end, the pile moves to the start.
+        let end = layout(12, active: 11, room: 700, offset: l.maxOffset)
+        XCTAssertEqual(end.slots[11].x, 700 - l.width)
+        XCTAssertEqual(end.slots.prefix(3).map(\.shown), [TabLayout.sliver, TabLayout.sliver, TabLayout.sliver])
+    }
+
+    func testRevealingATabScrollsOnlyAsFarAsItNeeds() {
+        let l = layout(12, active: nil, room: 700)
+        XCTAssertEqual(l.offset(revealing: 1), 0, "already in view")
+        let far = l.offset(revealing: 11)
+        XCTAssertEqual(far, l.maxOffset)
+        let back = layout(12, active: nil, room: 700, offset: far)
+        XCTAssertEqual(back.offset(revealing: 0), 0)
+        XCTAssertLessThan(back.offset(revealing: 6), far)
+    }
+}
+
 /// The bar across the top of the content, at the least width the content can have.
 final class TopBarTests: AppTestCase {
     @MainActor

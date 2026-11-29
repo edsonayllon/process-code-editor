@@ -10,9 +10,7 @@ struct SidebarView: View {
         VStack(spacing: 0) {
             // The window's close, minimise and zoom buttons sit at the left of this bar. In full
             // screen they and the sidebar's button are in the title bar strip above.
-            if workspace.isFullScreen {
-                Color.clear.frame(height: 12)
-            } else {
+            if !workspace.isFullScreen {
                 HStack(spacing: 4) {
                     Spacer()
                     Button { workspace.sidebarVisible = false } label: { Image(systemName: "sidebar.left") }
@@ -25,6 +23,7 @@ struct SidebarView: View {
             }
 
             filterField
+                .padding(.top, Theme.filterTop(fullScreen: workspace.isFullScreen))
                 .padding(.horizontal, 12)
                 .padding(.bottom, 12)
 
@@ -103,12 +102,15 @@ struct SidebarView: View {
     // MARK: Files and changes
 
     private var header: some View {
-        HStack(spacing: 4) {
-            ModeTab(title: "Files", selected: workspace.sidebarMode == .files) { workspace.sidebarMode = .files }
-            ModeTab(title: "Changes", count: workspace.git.changeCount, selected: workspace.sidebarMode == .changes) {
-                workspace.sidebarMode = .changes
+        HStack(spacing: 8) {
+            // Two tabs of equal width in a track, as the files and terminals are in theirs.
+            HStack(spacing: 0) {
+                ModeTab(title: "Files", selected: workspace.sidebarMode == .files) { workspace.sidebarMode = .files }
+                ModeTab(title: "Changes", count: workspace.git.changeCount, selected: workspace.sidebarMode == .changes) {
+                    workspace.sidebarMode = .changes
+                }
             }
-            Spacer()
+            .tabTrack()
             Menu {
                 Button("New File…") { workspace.newItem(directory: false) }
                 Button("New Folder…") { workspace.newItem(directory: true) }
@@ -215,12 +217,14 @@ private struct ModeTab: View {
                         .foregroundStyle(selected ? Theme.secondary : Theme.tertiary)
                 }
             }
-            .font(.system(size: 13, weight: .medium))
-            .foregroundStyle(selected ? Theme.text : (hovering ? Theme.text : Theme.secondary))
+            .font(.system(size: 13, weight: selected ? .medium : .regular))
+            .foregroundStyle(selected || hovering ? Theme.text : Theme.secondary)
+            .lineLimit(1)
             .padding(.horizontal, 8)
-            .frame(height: 24)
-            .background(Color.primary.opacity(selected ? Theme.selectedPlate : 0), in: RoundedRectangle(cornerRadius: Theme.smallRadius))
-            .contentShape(Rectangle())
+            .frame(maxWidth: .infinity)
+            .frame(height: 28)
+            .tabPill(selected: selected, hovering: hovering)
+            .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }

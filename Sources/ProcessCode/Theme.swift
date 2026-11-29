@@ -48,6 +48,8 @@ enum Theme {
     /// at these opacities. Only text and secondary are drawn on them (ThemeTests).
     static let selectedPlate = 0.1
     static let hoverPlate = 0.05
+    /// The pill under the chosen one of a set in a capsule track: a tab, a view mode.
+    static let pickedPlate = 0.12
 
     // Text
     static let textNS = NSColor(light: 0x1f2328, dark: 0xdcdfdd)
@@ -91,6 +93,18 @@ enum Theme {
     /// The height of the glass controls in the top bars: the system's full toolbar size (the unified
     /// toolbar's), not the compact one's 28.
     static let barControlHeight: CGFloat = 36
+    /// The terminal's bar, with its tabs' track in the middle.
+    static let terminalBarHeight: CGFloat = 40
+    /// The room above the sidebar's go-to-file field: below the sidebar's bar in a window, and below
+    /// the title bar strip in full screen. With the room above the terminal's bar when it heads the
+    /// content (`terminalBarTop`), the field and the terminal's tabs beside it share a centre line.
+    static func filterTop(fullScreen: Bool) -> CGFloat {
+        // In a window the terminal's bar starts below the top bar and the line under it.
+        fullScreen ? 12 : 1 + (terminalBarHeight - barControlHeight) / 2
+    }
+    static func terminalBarTop(fullScreen: Bool) -> CGFloat {
+        fullScreen ? filterTop(fullScreen: true) + (barControlHeight - terminalBarHeight) / 2 : 0
+    }
     static let rowHeight: CGFloat = 28
     /// The least width of the content beside the sidebar: what the top bar needs at its fullest (a
     /// LaTeX file whose build failed), with the folder's name and the agent's button at their
@@ -188,6 +202,24 @@ struct IconButtonStyle: ButtonStyle {
 }
 
 /// A draggable hairline between two panes.
+extension View {
+    /// The flat capsule track that holds a set of tabs, as Finder's and Safari's do: the files and
+    /// terminals in their bars, Files and Changes in the sidebar. Only the chosen tab in it is glass
+    /// (`tabPill`).
+    func tabTrack() -> some View {
+        padding(2).background {
+            Capsule().fill(Color.primary.opacity(0.05))
+                .overlay(Capsule().strokeBorder(Color.primary.opacity(0.06)))
+        }
+    }
+
+    /// A tab in a `tabTrack`: a raised glass pill when chosen, a faint plate when pointed at.
+    func tabPill(selected: Bool, hovering: Bool) -> some View {
+        background(Color.primary.opacity(!selected && hovering ? Theme.hoverPlate : 0), in: Capsule())
+            .glassEffect(selected ? .regular : .identity, in: Capsule())
+    }
+}
+
 struct Divider1: View {
     enum Axis { case horizontal, vertical }
     /// `.vertical` is a vertical line (between side-by-side panes).
