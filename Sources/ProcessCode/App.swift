@@ -290,7 +290,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     private var workspace: Workspace? {
         let window = NSApp.keyWindow ?? NSApp.mainWindow
-        // Only the window in front: with Settings or the welcome window in front, ⌘W and ⌘S do nothing here.
+        // Only the window in front: with Settings or the welcome window in front, ⌘S does nothing and ⌘W closes that window.
         return (window?.windowController as? WorkspaceWindowController)?.workspace
     }
 
@@ -535,7 +535,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         case #selector(save(_:)):
             return workspace?.focusedDocument?.kind == .text
         case #selector(closeTab(_:)):
-            return workspace?.focusedDocument != nil
+            // With no file open, or another window in front, ⌘W closes the window, as elsewhere on the Mac.
+            let tab = workspace?.focusedDocument != nil
+            item.title = tab ? "Close Tab" : "Close Window"
+            return tab || NSApp.keyWindow?.styleMask.contains(.closable) == true
         case #selector(cyclePreview(_:)):
             return workspace?.focusedDocument?.hasPreview == true
         case #selector(toggleSide(_:)):
@@ -591,7 +594,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     @objc func save(_ sender: Any?) { workspace?.saveActive() }
 
     @objc func closeTab(_ sender: Any?) {
-        if let workspace, let document = workspace.focusedDocument { workspace.close(document) }
+        if let workspace, let document = workspace.focusedDocument { workspace.close(document) } else { NSApp.keyWindow?.performClose(sender) }
     }
 
     @objc func toggleTerminalMaximized(_ sender: Any?) { workspace?.toggleTerminalMaximized() }
