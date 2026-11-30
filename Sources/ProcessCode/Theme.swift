@@ -50,6 +50,9 @@ enum Theme {
     static let hoverPlate = 0.05
     /// The pill under the chosen one of a set in a capsule track: a tab, a view mode.
     static let pickedPlate = 0.12
+    /// The flat track a set of tabs sits in (`tabTrack`): a plate too, so what's drawn on it at
+    /// rest is held to a row's plate (ThemeTests).
+    static let trackPlate = 0.05
 
     // Text
     static let textNS = NSColor(light: 0x1f2328, dark: 0xdcdfdd)
@@ -208,7 +211,7 @@ extension View {
     /// (`tabPill`).
     func tabTrack() -> some View {
         padding(2).background {
-            Capsule().fill(Color.primary.opacity(0.05))
+            Capsule().fill(Color.primary.opacity(Theme.trackPlate))
                 .overlay(Capsule().strokeBorder(Color.primary.opacity(0.06)))
         }
     }

@@ -200,7 +200,10 @@ struct SidebarView: View {
 }
 
 /// "Files" / "Changes 3": a text tab in the sidebar's header.
-private struct ModeTab: View {
+struct ModeTab: View {
+    /// The count of changes: on the track's plate whether chosen or not, so never tertiary, which
+    /// is too faint on a plate (`Theme.tertiary(lit:)`).
+    static let countColor = Theme.tertiary(lit: true)
     let title: String
     var count = 0
     let selected: Bool
@@ -214,7 +217,7 @@ private struct ModeTab: View {
                 if count > 0 {
                     Text("\(count)")
                         .monospacedDigit()
-                        .foregroundStyle(selected ? Theme.secondary : Theme.tertiary)
+                        .foregroundStyle(Self.countColor)
                 }
             }
             .font(.system(size: 13, weight: selected ? .medium : .regular))

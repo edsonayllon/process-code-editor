@@ -230,23 +230,32 @@ final class ThemeTests: AppTestCase {
     }
 
     /// Text and secondary are what a selected or hovered row draws on its plate; tertiary moves up
-    /// to secondary there (`Theme.tertiary(lit:)`).
+    /// to secondary there (`Theme.tertiary(lit:)`). The same holds for a tab track's plate, a tab
+    /// pointed at in it, and the plate under a chosen view mode.
     func testTextKeepsContrastOnRowPlates() {
         let texts: [(String, NSColor)] = [("text", Theme.textNS), ("secondary", Theme.secondaryNS)]
         for name in [NSAppearance.Name.aqua, .darkAqua] {
             let appearance = NSAppearance(named: name)!
             for (surface, bg) in [("content", Theme.backgroundNS), ("sidebar", Theme.sidebarNS)] {
-                for (state, opacity) in [("selected", Theme.selectedPlate), ("hovered", Theme.hoverPlate)] {
-                    let back = plate(opacity, over: bg, in: appearance)
+                var plates: [(String, NSColor)] = [
+                    ("selected row", plate(Theme.selectedPlate, over: bg, in: appearance)),
+                    ("hovered row", plate(Theme.hoverPlate, over: bg, in: appearance)),
+                    ("tab track", plate(Theme.trackPlate, over: bg, in: appearance)),
+                    ("hovered tab", plate(Theme.hoverPlate, over: plate(Theme.trackPlate, over: bg, in: appearance), in: appearance)),
+                ]
+                // The view modes are in the top bar, over the content only.
+                if surface == "content" { plates.append(("picked mode", plate(Theme.pickedPlate, over: bg, in: appearance))) }
+                for (state, back) in plates {
                     for (text, fg) in texts {
                         let ratio = contrast(fg, back, in: appearance)
-                        XCTAssertGreaterThanOrEqual(ratio, 4.5, "\(text) on a \(state) row over the \(surface) in \(name.rawValue): \(ratio)")
+                        XCTAssertGreaterThanOrEqual(ratio, 4.5, "\(text) on a \(state) over the \(surface) in \(name.rawValue): \(ratio)")
                     }
                 }
             }
         }
         XCTAssertEqual(Theme.tertiary(lit: true), Theme.secondary)
         XCTAssertEqual(Theme.tertiary(lit: false), Theme.tertiary)
+        XCTAssertEqual(ModeTab.countColor, Theme.secondary, "the change count sits on the track's plate")
     }
 
     func testTextKeepsContrastOnEverySurface() {
