@@ -332,27 +332,41 @@ final class TabLayoutTests: AppTestCase {
         XCTAssertEqual(l.slots.map(\.shown), [220, 220, 220])
     }
 
+    /// The strip reads a slot for every tab, so there's one even when the bar leaves it no room.
+    func testEveryTabHasASlotWhateverTheRoom() {
+        for room: CGFloat in [0, 0.5, 1, 4, 60, 150, 700] {
+            for total in [1, 3, 12] {
+                XCTAssertEqual(layout(total, active: 0, room: room).slots.count, total, "\(total) tabs in \(room)")
+                XCTAssertEqual(layout(total, active: nil, room: room).slots.count, total, "\(total) tabs in \(room)")
+            }
+        }
+    }
+
     func testEveryScrollKeepsTheTabsInTheTrackWithoutOverlap() {
-        for total in [6, 12, 40] {
-            for active in [0, total / 2, total - 1, nil] {
-                let room: CGFloat = 700
-                let maxOffset = layout(total, active: active, room: room).maxOffset
-                for step in 0...20 {
-                    let offset = maxOffset * CGFloat(step) / 20
-                    let l = layout(total, active: active, room: room, offset: offset)
-                    let label = "total \(total), active \(String(describing: active)), offset \(offset)"
-                    var end: CGFloat = 0
-                    for slot in l.slots {
-                        XCTAssertGreaterThanOrEqual(slot.x, 0, label)
-                        XCTAssertLessThanOrEqual(slot.x + l.width, room + 0.001, label)
-                        XCTAssertGreaterThanOrEqual(slot.shown, 0, label)
-                        if slot.shown > 0 {
-                            XCTAssertGreaterThanOrEqual(slot.lo, end - 0.001, "\(label): parts overlap")
-                            end = slot.hi
+        // Rooms from a narrow bar's, where the tabs are at their least width and a pile barely
+        // fits beside the active tab, to a wide one's.
+        for room: CGFloat in [60, 150, 700] {
+            for total in [6, 12, 40] {
+                for active in [0, total / 2, total - 1, nil] {
+                    let maxOffset = layout(total, active: active, room: room).maxOffset
+                    for step in 0...20 {
+                        let offset = maxOffset * CGFloat(step) / 20
+                        let l = layout(total, active: active, room: room, offset: offset)
+                        let label = "room \(room), total \(total), active \(String(describing: active)), offset \(offset)"
+                        var end: CGFloat = 0
+                        for slot in l.slots {
+                            XCTAssertGreaterThanOrEqual(slot.x, 0, label)
+                            XCTAssertLessThanOrEqual(slot.x + l.width, room + 0.001, label)
+                            XCTAssertGreaterThanOrEqual(slot.shown, 0, label)
+                            if slot.shown > 0 {
+                                XCTAssertGreaterThanOrEqual(slot.lo, end - 0.001, "\(label): parts overlap")
+                                end = slot.hi
+                            }
                         }
+                        if let active { XCTAssertEqual(l.slots[active].shown, l.width, "\(label): the active tab is whole") }
+                        let fit = min(total, Int(room / TabLayout.width(total: total, room: room, minWidth: 120, maxWidth: 220)), 4)
+                        XCTAssertGreaterThanOrEqual(l.slots.filter { $0.shown >= l.width - 0.001 }.count, fit, "\(label): too few whole tabs")
                     }
-                    if let active { XCTAssertEqual(l.slots[active].shown, l.width, "\(label): the active tab is whole") }
-                    XCTAssertEqual(l.slots.filter { $0.shown >= l.width - 0.001 }.count >= min(total, 4), true, "\(label): too few whole tabs")
                 }
             }
         }

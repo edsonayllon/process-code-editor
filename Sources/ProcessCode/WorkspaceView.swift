@@ -323,8 +323,17 @@ struct TabLayout: Equatable {
     /// against its end.
     static func make(total n: Int, active a: Int?, room: CGFloat, offset: CGFloat, minWidth: CGFloat, maxWidth: CGFloat) -> TabLayout {
         let w = width(total: n, room: room, minWidth: minWidth, maxWidth: maxWidth)
-        guard n > 0, w > 0 else { return TabLayout(width: 0, slots: [], offset: 0, maxOffset: 0, trackWidth: 0) }
+        // With no room at all, every tab is still given a slot, showing nothing: the strip reads
+        // one slot per tab.
+        guard n > 0, w > 0 else {
+            return TabLayout(width: 0, slots: Array(repeating: Slot(x: 0, lo: 0, hi: 0), count: max(n, 0)),
+                             offset: 0, maxOffset: 0, trackWidth: 0)
+        }
         let maxOffset = max(0, CGFloat(n) * w - room)
+        // Thinner slivers where the track is barely wider than a tab, so a pile at each end still
+        // fits beside it and no tab is put before the track's start.
+        let sliver = min(Self.sliver, max(0, room - w) / CGFloat(2 * maxSlivers))
+        func pile(_ count: Int) -> CGFloat { CGFloat(min(count, maxSlivers)) * sliver }
         // Past either end, as the scroll view bounces, the row follows it out and back.
         let o = offset
         let a = a.flatMap { (0..<n).contains($0) ? $0 : nil }
