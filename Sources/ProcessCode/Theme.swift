@@ -204,7 +204,6 @@ struct IconButtonStyle: ButtonStyle {
     }
 }
 
-/// A draggable hairline between two panes.
 extension View {
     /// The flat capsule track that holds a set of tabs, as Finder's and Safari's do: the files and
     /// terminals in their bars, Files and Changes in the sidebar. Only the chosen tab in it is glass
@@ -223,6 +222,7 @@ extension View {
     }
 }
 
+/// A draggable hairline between two panes.
 struct Divider1: View {
     enum Axis { case horizontal, vertical }
     /// `.vertical` is a vertical line (between side-by-side panes).
