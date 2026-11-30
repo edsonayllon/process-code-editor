@@ -443,6 +443,12 @@ final class TopBarTests: AppTestCase {
         workspace.sidebarWidth = 300
         workspace.sidebarVisible = false
         XCTAssertEqual(window.minSize.width, Workspace.minWindowSize.width)
+        // Narrowed while the sidebar is hidden, the window isn't widened when it's shown again:
+        // the sidebar gives way instead.
+        window.setFrame(NSRect(x: 0, y: 0, width: Workspace.minWindowSize.width, height: 600), display: false)
+        workspace.sidebarVisible = true
+        XCTAssertLessThanOrEqual(workspace.sidebarWidth, window.frame.width - Theme.minContentWidth, "the content keeps its least width")
+        XCTAssertLessThanOrEqual(window.minSize.width, window.frame.width)
     }
 }
 
