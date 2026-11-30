@@ -133,14 +133,7 @@ struct TopBar: View {
             }
             // The folder's name stays at the start of the bar, ahead of any open files, so it's
             // always clear which folder the window is.
-            Text(workspace.name)
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(Theme.text)
-                .lineLimit(1)
-                .truncationMode(.middle)
-                // As wide as the name, up to a limit past which it's cut short in the middle, and
-                // shorter still when the bar runs out of room. Ahead of the tabs, which scroll.
-                .frame(minWidth: 48, maxWidth: 220, alignment: .leading)
+            FolderName(name: workspace.name)
                 .layoutPriority(1)
                 .padding(.leading, 8)
                 .allowsHitTesting(false)
@@ -282,6 +275,44 @@ private struct WindowButtons: NSViewRepresentable {
     }
 
     func updateNSView(_ group: Group, context: Context) {}
+}
+
+/// The folder's name in the top bar: as wide as the name, up to a limit past which it's cut short
+/// in the middle, and shorter still when the bar runs out of room, down to a least width. Ahead of
+/// the tabs, which scroll.
+struct FolderName: View {
+    let name: String
+    static let minWidth: CGFloat = 48
+    static let maxWidth: CGFloat = 220
+
+    var body: some View {
+        // A frame with a least and a greatest width takes whatever it's offered between them, so
+        // a short name got the full 220 and left a gap before the tabs. The cap goes on what the
+        // name is offered instead, and the frame keeps only the least width.
+        WidthCap(max: Self.maxWidth) {
+            Text(name)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Theme.text)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .frame(minWidth: Self.minWidth, alignment: .leading)
+        }
+    }
+}
+
+/// Offers its content no more than `max` across, and is as wide as the content then is.
+private struct WidthCap: Layout {
+    let max: CGFloat
+
+    private func capped(_ proposal: ProposedViewSize) -> ProposedViewSize {
+        ProposedViewSize(width: Swift.min(proposal.width ?? max, max), height: proposal.height)
+    }
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        subviews.first?.sizeThatFits(capped(proposal)) ?? .zero
+    }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
+    }
 }
 
 /// Where each tab of a `TabStrip` sits, as in Finder and Safari. The tabs share the room equally

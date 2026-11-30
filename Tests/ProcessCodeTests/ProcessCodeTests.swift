@@ -434,6 +434,21 @@ final class TopBarTests: AppTestCase {
         XCTAssertGreaterThan(width(at: Theme.minContentWidth - 40), Theme.minContentWidth - 40, "the minimum could be smaller")
     }
 
+    /// The folder's name is as wide as the name, not the whole of its limit, so the tabs follow it.
+    @MainActor
+    func testTheFolderNameIsAsWideAsTheName() {
+        func width(_ name: String, at proposed: CGFloat) -> CGFloat {
+            NSHostingController(rootView: FolderName(name: name)).sizeThatFits(in: CGSize(width: proposed, height: 40)).width
+        }
+        XCTAssertLessThan(width("app", at: 500), 60, "a short name leaves a gap before the tabs")
+        // Cut short to whole letters, so a little under the limit.
+        let long = String(repeating: "a-long-folder-name-", count: 6)
+        XCTAssertLessThanOrEqual(width(long, at: 500), FolderName.maxWidth)
+        XCTAssertGreaterThan(width(long, at: 500), FolderName.maxWidth - 12)
+        XCTAssertLessThanOrEqual(width(long, at: 100), 100, "shorter when the bar runs out of room")
+        XCTAssertEqual(width(long, at: 20), FolderName.minWidth, accuracy: 0.5)
+    }
+
     /// The window can't be made narrower than the sidebar and the content's least width.
     @MainActor
     func testTheWindowKeepsRoomForTheContent() throws {
