@@ -405,12 +405,55 @@ struct TabLayout: Equatable {
     }
 }
 
+/// The row a `TabStrip`'s scroll view scrolls through. Nothing is drawn in it: the tabs are laid
+/// over the scroll view, in the track's own coordinates, so the scroll view never moves them itself
+/// a frame before they're put back where the scroll says. Over them, scrolling would reach the
+/// tabs and stop there, so this hands it on to the scroll view.
+struct TabScrollRow: NSViewRepresentable {
+    final class Row: NSView {
+        private var monitor: Any?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let monitor { NSEvent.removeMonitor(monitor) }
+            monitor = nil
+            guard window != nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
+                self?.forward(event, in: event.window) ?? event
+            }
+        }
+
+        isolated deinit {
+            if let monitor { NSEvent.removeMonitor(monitor) }
+        }
+
+        /// Hands `event` to the scroll view when it's over something drawn on top of it in the same
+        /// view (the tabs), and returns nil then. Anything else goes on as it came: an event the
+        /// scroll view gets anyway, or one for a view of its own over the strip.
+        func forward(_ event: NSEvent, in eventWindow: NSWindow?) -> NSEvent? {
+            guard let window, eventWindow === window, let scroll = enclosingScrollView,
+                  scroll.bounds.contains(scroll.convert(event.locationInWindow, from: nil)) else { return event }
+            let frame = window.contentView?.superview ?? window.contentView
+            guard let hit = frame?.hitTest(event.locationInWindow), !hit.isDescendant(of: scroll),
+                  scroll.isDescendant(of: hit) else { return event }
+            scroll.scrollWheel(with: event)
+            return nil
+        }
+    }
+
+    func makeNSView(context: Context) -> Row { Row() }
+    func updateNSView(_ row: Row, context: Context) {}
+}
+
 /// The open files or terminals as tabs, laid out as Finder's are: one capsule track holding tabs
 /// of equal width with a thin line between each two, the selected one a glass pill, and a + after
 /// the track. The track itself is a flat plate, as Finder's and Safari's are, so the selected tab
 /// is the one glass thing in it. Past the room for every tab, the row scrolls in a system scroll
 /// view, with its momentum and its bounce at the ends, and from where it's scrolled to each tab is
-/// moved to its place in the track, piled up at the ends and beside the active tab (`TabLayout`).
+/// drawn at its place in the track, piled up at the ends and beside the active tab (`TabLayout`).
+/// The tabs are laid over the scroll view rather than in it (`TabScrollRow`): in it, the scroll
+/// view moved them with the row a frame before they were put back, and the piles and the active
+/// tab shook as the row scrolled.
 struct TabStrip<Item: Identifiable, Content: View>: View {
     let items: [Item]
     /// Always in the track, and scrolled to where it would be in the row when it changes.
@@ -443,6 +486,14 @@ struct TabStrip<Item: Identifiable, Content: View>: View {
                                         minWidth: Self.minTabWidth, maxWidth: Self.maxTabWidth)
             HStack(spacing: 8) {
                 ScrollView(.horizontal, showsIndicators: false) {
+                    // The whole row, for the scroll view to scroll through. The tabs are over it.
+                    TabScrollRow()
+                        .frame(width: layout.width * CGFloat(items.count))
+                        .frame(maxHeight: .infinity)
+                }
+                .scrollPosition($position)
+                .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.x } action: { _, new in offset = new }
+                .overlay(alignment: .leading) {
                     ZStack(alignment: .leading) {
                         ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                             let slot = layout.slots[index]
@@ -457,8 +508,7 @@ struct TabStrip<Item: Identifiable, Content: View>: View {
                                 .onHover { inside in
                                     if inside { hovered = item.id } else if hovered == item.id { hovered = nil }
                                 }
-                                // From the track to the scroll view's content, which has moved by the scroll.
-                                .offset(x: slot.x + offset)
+                                .offset(x: slot.x)
                                 .allowsHitTesting(slot.shown > 0.5)
                                 // What shows of each tab is on top of what's hidden: the active tab over
                                 // all, and toward it, each over the one before.
@@ -470,18 +520,15 @@ struct TabStrip<Item: Identifiable, Content: View>: View {
                         ForEach(Array(items.enumerated().dropFirst()), id: \.element.id) { index, item in
                             let slot = layout.slots[index]
                             Theme.border.frame(width: 1, height: 16)
-                                .offset(x: slot.lo + offset - 0.5)
+                                .offset(x: slot.lo - 0.5)
                                 .opacity(slot.shown > 0.5 && !lit(item) && !lit(items[index - 1]) ? 1 : 0)
                                 .allowsHitTesting(false)
                                 .zIndex(Double(items.count + 2))
                         }
                     }
-                    // The whole row, for the scroll view to scroll through.
-                    .frame(width: layout.width * CGFloat(items.count), alignment: .leading)
+                    .frame(width: layout.trackWidth, alignment: .leading)
                     .frame(maxHeight: .infinity)
                 }
-                .scrollPosition($position)
-                .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.x } action: { _, new in offset = new }
                 .frame(width: layout.trackWidth)
                 .clipShape(Capsule())
                 .tabTrack()

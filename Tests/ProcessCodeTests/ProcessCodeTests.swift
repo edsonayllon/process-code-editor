@@ -417,6 +417,63 @@ final class TabLayoutTests: AppTestCase {
     }
 }
 
+/// The tabs are laid over the strip's scroll view, so scrolling over them has to reach it, and
+/// clicks still reach the tabs.
+final class TabStripTests: AppTestCase {
+    struct Item: Identifiable { let id: Int }
+    final class Picks { var ids: [Int] = [] }
+
+    private func views(in view: NSView) -> [NSView] { [view] + view.subviews.flatMap(views(in:)) }
+
+    @MainActor
+    func testScrollingOverTheTabsScrollsTheRowAndClicksStillPickATab() throws {
+        let picks = Picks()
+        let strip = TabStrip(items: (0..<30).map(Item.init), activeID: 0, isSelected: { $0.id == 0 },
+                             newTab: {}, newTabHelp: "") { item, whole in
+            Tab(title: "Tab \(item.id)", selected: item.id == 0, closable: whole,
+                select: { picks.ids.append(item.id) }, close: {})
+        }
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 40), styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: strip.frame(width: 600, height: 40))
+        window.setFrameOrigin(.zero)
+        window.orderFront(nil)
+        defer { window.close() }
+        func settle() { RunLoop.main.run(until: Date().addingTimeInterval(0.3)) }
+        settle()
+
+        let row = try XCTUnwrap(views(in: try XCTUnwrap(window.contentView)).compactMap { $0 as? TabScrollRow.Row }.first)
+        let scroll = try XCTUnwrap(row.enclosingScrollView)
+        XCTAssertEqual(scroll.contentView.bounds.origin.x, 0)
+
+        // A trackpad swipe to the left, with the pointer over a tab in the middle of the track. The
+        // window is at the screen's origin, so where the event is on screen is where it is in the window.
+        let screenHeight = try XCTUnwrap(NSScreen.screens.first).frame.height
+        for phase in [NSEvent.Phase.began, .changed, .changed, .ended] {
+            let cg = try XCTUnwrap(CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: 0,
+                                           wheel2: phase == .ended ? 0 : -60, wheel3: 0))
+            cg.location = CGPoint(x: 300, y: screenHeight - 20)
+            cg.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
+            cg.setIntegerValueField(.scrollWheelEventScrollPhase, value: Int64(phase.rawValue))
+            let event = try XCTUnwrap(NSEvent(cgEvent: cg))
+            XCTAssertNil(row.forward(event, in: window), "a scroll over the tabs is the scroll view's")
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        }
+        settle()
+        XCTAssertGreaterThan(scroll.contentView.bounds.origin.x, 0, "the row scrolled")
+
+        // A click in the middle of the track picks the tab there.
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            let event = try XCTUnwrap(NSEvent.mouseEvent(with: type, location: NSPoint(x: 300, y: 20), modifierFlags: [],
+                                                         timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                                                         context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+            window.sendEvent(event)
+        }
+        settle()
+        XCTAssertEqual(picks.ids.count, 1, "the click reached a tab")
+    }
+}
+
 /// The bar across the top of the content, at the least width the content can have.
 final class TopBarTests: AppTestCase {
     @MainActor
