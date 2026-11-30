@@ -872,6 +872,8 @@ private struct TerminalPanel: View {
                     .foregroundStyle(Theme.secondary)
                     .lineLimit(1)
                     .padding(.leading, 12 + (settings.margins ? Settings.sideMargin(available: width - 12, readable: settings.readableWidth) : 0))
+                    // Below the room above the bar too, so it's on the tabs' line.
+                    .padding(.top, underEditor ? 0 : Theme.terminalBarTop(fullScreen: workspace.isFullScreen))
                     .opacity(workspace.barsHidden ? 1 : 0)
                     .animation(.easeInOut(duration: 0.25), value: workspace.barsHidden)
                     .allowsHitTesting(false)
