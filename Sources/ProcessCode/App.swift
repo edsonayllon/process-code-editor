@@ -258,6 +258,17 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         followLayout()
     }
 
+    /// The window stays full screen, but leaving had already taken the bar out of the strip and
+    /// shown the system's buttons: it's set up for full screen again, as when it went in.
+    func windowDidFailToExitFullScreen(_ window: NSWindow) {
+        guard window.styleMask.contains(.fullScreen) else {
+            // Out after all: as when it leaves.
+            return windowDidExitFullScreen(Notification(name: NSWindow.didExitFullScreenNotification, object: window))
+        }
+        windowWillEnterFullScreen(Notification(name: NSWindow.willEnterFullScreenNotification, object: window))
+        windowDidEnterFullScreen(Notification(name: NSWindow.didEnterFullScreenNotification, object: window))
+    }
+
     private func leaveFullScreen() {
         workspace.isFullScreen = false
         if let stripPadding, let index = window?.titlebarAccessoryViewControllers.firstIndex(of: stripPadding) {

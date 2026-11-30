@@ -314,6 +314,17 @@ final class WindowButtonTests: AppTestCase {
         window.toolbarStyle = .unified
         settle()
         check("after the toolbar is laid out again")
+
+        // Leaving full screen fails with the window out of it after all (the case that can be made
+        // here): the buttons are its own again, and follow the next layout.
+        controller.windowWillExitFullScreen(Notification(name: NSWindow.willExitFullScreenNotification, object: window))
+        controller.windowDidFailToExitFullScreen(window)
+        XCTAssertFalse(workspace.isFullScreen)
+        window.toolbarStyle = .unifiedCompact
+        window.toolbarStyle = .unified
+        window.setFrame(window.frame.insetBy(dx: 20, dy: 20), display: true)
+        settle()
+        check("after leaving full screen failed")
     }
 }
 
