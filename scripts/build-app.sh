@@ -22,18 +22,26 @@ limit() {
 # attached can't be read by anything else: notarytool once waited 23 minutes to open a DMG that hdiutil's
 # helper had kept attached after making it.
 detach_image() {
-  local image dev
-  image="$(cd "$(dirname "$1")" && pwd -P)/$(basename "$1")"
+  local given="$1" logical physical devs dev
+  # hdiutil lists an image by the path it was opened with (image-path) and by its resolved path
+  # (image-alias), and the two differ under /var or /tmp, so both spellings are looked for in both.
+  logical="$(cd "$(dirname "$given")" && pwd)/$(basename "$given")"
+  physical="$(cd "$(dirname "$given")" && pwd -P)/$(basename "$given")"
   attached() {
-    hdiutil info | awk -v p="$image" '
-      /^image-path/ { sub(/^image-path *: /, ""); hit = ($0 == p) }
-      hit && /^\/dev\/disk[0-9]+[ \t]/ { print $1; hit = 0 }'
+    local info
+    info="$(limit 60 hdiutil info)" || { echo "hdiutil info failed while looking for $given." >&2; return 1; }
+    awk -v a="$logical" -v b="$physical" '
+      /^=+$/ { hit = 0 }
+      /^image-(path|alias)/ { sub(/^image-[a-z]+ *: /, ""); if ($0 == a || $0 == b) hit = 1 }
+      hit && /^\/dev\/disk[0-9]+[ \t]/ { print $1; hit = 0 }' <<< "$info"
   }
-  for dev in $(attached); do
+  devs="$(attached)" || return 1
+  for dev in $devs; do
     limit 60 hdiutil detach -force -quiet "$dev" 2>/dev/null || true
   done
-  if [ -n "$(attached)" ]; then
-    echo "$1 is still attached ($(attached | tr '\n' ' ')); detach it and try again." >&2
+  devs="$(attached)" || return 1
+  if [ -n "$devs" ]; then
+    echo "$given is still attached ($(tr "\n" " " <<< "$devs")); detach it and try again." >&2
     return 1
   fi
 }
@@ -61,17 +69,22 @@ if [ "$MODE" = "--release" ]; then
     echo "No Developer ID Application certificate in the keychain. Create one first (see README)." >&2
     exit 1
   fi
-  if ! xcrun notarytool history --keychain-profile "$NOTARY_PROFILE" >/dev/null 2>&1; then
-    echo "No notarytool profile named \"$NOTARY_PROFILE\". Save one first (see README)." >&2
+  if ! limit 120 xcrun notarytool history --keychain-profile "$NOTARY_PROFILE" >/dev/null 2>&1; then
+    echo "No notarytool profile named \"$NOTARY_PROFILE\", or Apple didn't answer. Save one first (see README)." >&2
     exit 1
   fi
   # Before the minutes of building and notarising: the key this Mac signs with must be the one in the app.
-  swift package resolve
+  limit 600 swift package resolve
   if [ -z "$SPARKLE_PUBLIC_KEY" ]; then
     echo "SPARKLE_PUBLIC_KEY in $0 is empty. Make the key and paste its public half there (see README)." >&2
     exit 1
   fi
-  if [ "$("$SPARKLE/bin/generate_keys" -p 2>/dev/null)" != "$SPARKLE_PUBLIC_KEY" ]; then
+  # The keychain may ask before handing over the key, so this waits a few minutes for an answer.
+  if ! SIGNING_KEY="$(limit 300 "$SPARKLE/bin/generate_keys" -p)"; then
+    echo "Couldn't read the Sparkle key from this Mac's keychain (see README)." >&2
+    exit 1
+  fi
+  if [ "$SIGNING_KEY" != "$SPARKLE_PUBLIC_KEY" ]; then
     echo "The Sparkle key in this Mac's keychain isn't the one in SPARKLE_PUBLIC_KEY, so installed copies" >&2
     echo "would refuse this release. Import the right private key first (see README)." >&2
     exit 1
@@ -88,8 +101,8 @@ VERSION="${VERSION:-$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null | 
 VERSION="${VERSION:-1.0.0}"
 APP="build/$APP_NAME.app"
 
-swift build -c release
-BIN="$(swift build -c release --show-bin-path)/ProcessCode"
+limit 1800 swift build -c release
+BIN="$(limit 300 swift build -c release --show-bin-path)/ProcessCode"
 
 # The icon is drawn by a script and kept in the repo; redraw it only if it's missing.
 if [ ! -f Resources/AppIcon.icns ]; then
@@ -201,19 +214,32 @@ limit 300 codesign "${SIGN_FLAGS[@]}" --sign "${IDENTITY:--}" "$FRAMEWORK/Versio
 limit 300 codesign "${SIGN_FLAGS[@]}" --sign "${IDENTITY:--}" "$FRAMEWORK/Versions/B/Updater.app"
 limit 300 codesign "${SIGN_FLAGS[@]}" --sign "${IDENTITY:--}" "$FRAMEWORK"
 limit 300 codesign "${SIGN_FLAGS[@]}" --entitlements "$ENTITLEMENTS" --sign "${IDENTITY:--}" "$APP"
-codesign --verify --deep --strict "$APP"
+limit 300 codesign --verify --deep --strict "$APP"
 echo "Built $APP (signed with: ${IDENTITY:-ad-hoc})"
 
 if [ "$MODE" = "--release" ]; then
   DMG="build/ProcessCode.dmg"
-  WORK="$(mktemp -d)"
+  # The resolved path, which is how `mount` names the mount point below.
+  WORK="$(cd "$(mktemp -d)" && pwd -P)"
   STAGE="$WORK/stage"
   MOUNT="$WORK/mount"
   WRITABLE="$WORK/writable.dmg"
   mkdir "$STAGE" "$MOUNT"
-  trap 'limit 60 hdiutil detach "$MOUNT" -quiet >/dev/null 2>&1 || true
-        [ ! -e "$WRITABLE" ] || detach_image "$WRITABLE" || true
-        rm -rf "$WORK"' EXIT
+  # On the way out, by any path: nothing is left attached, and the folder is removed only if nothing is
+  # still mounted inside it, so rm never walks into a disk image.
+  # shellcheck disable=SC2329  # called by the trap below
+  cleanup() {
+    if mount | grep -qF " on $MOUNT ("; then
+      limit 60 hdiutil detach -force -quiet "$MOUNT" >/dev/null 2>&1 || true
+    fi
+    [ ! -e "$WRITABLE" ] || detach_image "$WRITABLE" || true
+    if mount | grep -qF " on $MOUNT ("; then
+      echo "$MOUNT is still mounted, so $WORK was left in place." >&2
+    else
+      rm -rf "$WORK"
+    fi
+  }
+  trap cleanup EXIT
   cp -R "$APP" "$STAGE/"
   ln -s /Applications "$STAGE/Applications"
   rm -f "$DMG"
@@ -227,12 +253,15 @@ if [ "$MODE" = "--release" ]; then
   limit 300 codesign --force --timestamp --sign "$IDENTITY" "$DMG"
 
   # The upload and Apple's answer get limits of their own: the upload takes seconds, so a stuck one fails
-  # within 5 minutes, while Apple can take up to the 20 minutes that wait allows to answer.
+  # within 5 minutes, while Apple can take up to the 20 minutes that wait allows to answer. notarytool
+  # prints the id before it uploads, so the wait only starts when the upload itself succeeded.
   echo "Notarising $DMG..."
   : > build/notarytool.log
-  limit 300 xcrun notarytool submit "$DMG" --keychain-profile "$NOTARY_PROFILE" >> build/notarytool.log 2>&1 || true
+  UPLOADED=0
+  limit 300 xcrun notarytool submit "$DMG" --keychain-profile "$NOTARY_PROFILE" >> build/notarytool.log 2>&1 \
+    || UPLOADED=$?
   SUBMISSION="$(awk '$1 == "id:" { print $2; exit }' build/notarytool.log)"
-  if [ -n "$SUBMISSION" ]; then
+  if [ "$UPLOADED" -eq 0 ] && [ -n "$SUBMISSION" ]; then
     limit 1260 xcrun notarytool wait "$SUBMISSION" --keychain-profile "$NOTARY_PROFILE" --timeout 20m \
       >> build/notarytool.log 2>&1 || true
   fi
@@ -248,13 +277,16 @@ if [ "$MODE" = "--release" ]; then
   limit 300 spctl -a -t open --context context:primary-signature "$DMG"
   limit 120 hdiutil attach -quiet -nobrowse -readonly -mountpoint "$MOUNT" "$DMG"
   limit 300 spctl -a -t exec "$MOUNT/$APP_NAME.app"
+  # Detached before anything else reads the file, and the release stops if it won't let go.
+  limit 120 hdiutil detach -quiet "$MOUNT"
+  detach_image "$DMG"
   echo "Notarised $DMG ($(du -h "$DMG" | cut -f1 | tr -d ' '))"
 
   # The feed installed copies read: this one version, and the signature of its disk image. It is signed
   # only now because stapling changed the file. The download is the release's own, not "latest", so the
-  # signature here always belongs to the file it names.
-  SIGNATURE="$("$SPARKLE/bin/sign_update" -p "$DMG")"
-  "$SPARKLE/bin/sign_update" --verify "$DMG" "$SIGNATURE"
+  # signature here always belongs to the file it names. The keychain may ask before signing.
+  SIGNATURE="$(limit 300 "$SPARKLE/bin/sign_update" -p "$DMG")"
+  limit 300 "$SPARKLE/bin/sign_update" --verify "$DMG" "$SIGNATURE"
   cat > build/appcast.xml <<APPCAST
 <?xml version="1.0" encoding="utf-8"?>
 <rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
