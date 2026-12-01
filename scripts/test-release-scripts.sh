@@ -1,7 +1,7 @@
 #!/bin/bash
 # The checks are strings run by `check`, so their variables are expanded there, not where they're written.
 # shellcheck disable=SC2016,SC2034,SC2329
-# Tests the time limits and disk-image checks in build-app.sh and release.sh: the helpers are read out of
+# Tests the time limits in timeout.sh and the disk-image checks in build-app.sh: the helpers are read out of
 # the scripts themselves and run against stand-ins (sleep, a small scratch disk image), so nothing is built,
 # signed or published. Runs in about half a minute, on a Mac (it uses hdiutil).
 set -uo pipefail
@@ -16,10 +16,8 @@ T="$(mktemp -d)"   # under /var/folders, which hdiutil lists unresolved
 # shellcheck disable=SC2154  # d is the trap's own loop variable
 trap 'for d in $(hdiutil info | awk "/^image-(path|alias).*$(basename "$T")/{h=1} h&&/^\/dev\/disk[0-9]+[ \t]/{print \$1;h=0}"); do hdiutil detach -force -quiet "$d"; done 2>/dev/null; rm -rf "$T"' EXIT
 
-eval "$(sed -n '/^limit() {/,/^}/p' scripts/build-app.sh)"
+source scripts/timeout.sh
 eval "$(sed -n '/^detach_image() {/,/^}/p' scripts/build-app.sh)"
-# The watchdog counts minutes; here it counts seconds, so a timeout takes 2 s instead of 2 minutes.
-eval "$(sed -n '/^watched() {/,/^}/p' scripts/release.sh | sed 's/\$((minutes \* 60))/$minutes/')"
 attached_count() { hdiutil info | grep -c "$1" || true; }
 
 echo "limit"
@@ -71,7 +69,7 @@ check "leaves no watchdog behind" '! pgrep -fx "sleep 30" >/dev/null'
 for signal in INT TERM; do
   # Started with job control, as a release run from a terminal is: a background job of a shell without it
   # ignores Ctrl-C, and its trap could never run.
-  set -m; bash -c "$(declare -f watched); watched 30 sleep 40" & runner=$!; set +m
+  set -m; bash -c "$(declare -f _duration watched); watched 30 sleep 40" & runner=$!; set +m
   sleep 1; kill -"$signal" "$runner"; status=0; wait "$runner" || status=$?; sleep 1
   expected=130; [ "$signal" = TERM ] && expected=143
   check "$signal exits $expected" '[ "$status" -eq "$expected" ]'

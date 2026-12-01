@@ -6,17 +6,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-# Runs a command and stops it if it is still going after $1 seconds, so a stuck step fails in minutes
-# (macOS has no timeout(1)). The alarm survives exec, so it ends the command itself.
-limit() {
-  local seconds="$1" status=0
-  shift
-  perl -e 'alarm shift; exec @ARGV or die "$ARGV[0]: $!\n"' "$seconds" "$@" || status=$?
-  if [ "$status" -eq 142 ]; then
-    echo "Timed out: $* was still running after $seconds s, so it was stopped." >&2
-  fi
-  return "$status"
-}
+source scripts/timeout.sh
 
 # Detaches every disk still attached from the disk image at $1, and fails if one stays. A file that is
 # attached can't be read by anything else: notarytool once waited 23 minutes to open a DMG that hdiutil's

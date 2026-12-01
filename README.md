@@ -111,8 +111,9 @@ minute on Linux) runs `scripts/release-preview.sh` and comments the version and 
 only reads commits; nothing is built or published there. The website's download button points at the latest release, so it needs no
 change afterwards.
 
-Every slow step in the release has a time limit, so a stuck one fails in minutes rather than hanging, and
-`release.sh` stops the whole run after an hour as a backstop. After changing either script, run
+Every slow step in the release has a time limit (`limit` and `watched`, from `scripts/timeout.sh`, which the
+other scripts share), so a stuck one fails in minutes rather than hanging, and `release.sh` stops the whole
+run after an hour as a backstop. After changing any of them, run
 `./scripts/test-release-scripts.sh` (about 40 seconds; it builds and publishes nothing).
 
 The build step is `./scripts/build-app.sh --release`, which builds the app, signs it with a Developer ID Application certificate,

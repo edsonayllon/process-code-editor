@@ -34,36 +34,15 @@ fi
 GH_TOKEN="${GH_TOKEN:-$(gh auth token)}"
 export GH_TOKEN
 
-# Runs a command in a process group of its own, and if it is still going after $1 minutes, stops the whole
-# group at once: the command and everything it started (an alarm on the command alone would leave
-# build-app.sh and notarytool running). Ctrl-C or a TERM stops the group and the watchdog the same way. The
-# slow steps in build-app.sh have shorter limits of their own; this is the backstop for anything else. The
-# watchdog's sleep writes nowhere, so it can't hold a pipe open after the command ends.
-watched() {
-  local minutes="$1" run watchdog status=0
-  shift
-  set -m
-  "$@" < /dev/null &
-  run=$!
-  ( sleep $((minutes * 60)) >/dev/null 2>&1
-    echo "Timed out: $1 was still running after $minutes minutes, so it was stopped." >&2
-    kill -TERM -- "-$run" 2>/dev/null ) &
-  watchdog=$!
-  set +m
-  trap 'kill -TERM -- "-$run" "-$watchdog" 2>/dev/null; exit 130' INT
-  trap 'kill -TERM -- "-$run" "-$watchdog" 2>/dev/null; exit 143' TERM
-  wait "$run" || status=$?
-  kill -TERM -- "-$watchdog" 2>/dev/null || true
-  wait "$watchdog" 2>/dev/null || true
-  trap - INT TERM
-  return "$status"
-}
+# The tests and the release run under a watchdog that stops them and everything they started. The slow
+# steps in build-app.sh have shorter limits of their own; this is the backstop for anything else.
+source scripts/timeout.sh
 
-[ -n "${1:-}" ] || watched 15 swift test
+[ -n "${1:-}" ] || watched 900 swift test
 
 # Pinned, and fetched by npx so the repo needs no package.json. A release takes about 5 minutes, and a slow
 # but working one about 30 (a cold build, and Apple taking the full 20 minutes to answer); the hour leaves
 # room for that, so the backstop never cuts off a release that's still publishing.
-watched 60 npx --yes \
+watched 3600 npx --yes \
   -p semantic-release@25 -p @semantic-release/exec@7 -p @semantic-release/github@12 \
   semantic-release --no-ci "$@"
