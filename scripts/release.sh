@@ -34,10 +34,15 @@ fi
 GH_TOKEN="${GH_TOKEN:-$(gh auth token)}"
 export GH_TOKEN
 
-[ -n "${1:-}" ] || swift test
+# The tests and the release run under a watchdog that stops them and everything they started. The slow
+# steps in build-app.sh have shorter limits of their own; this is the backstop for anything else.
+source scripts/timeout.sh
 
-# Pinned, and fetched by npx so the repo needs no package.json. The alarm ends a hung run after 40 minutes
-# (notarisation alone gives up after 20).
-perl -e 'alarm 2400; exec @ARGV' npx --yes \
+[ -n "${1:-}" ] || watched 900 swift test
+
+# Pinned, and fetched by npx so the repo needs no package.json. A release takes about 5 minutes, and a slow
+# but working one about 30 (a cold build, and Apple taking the full 20 minutes to answer); the hour leaves
+# room for that, so the backstop never cuts off a release that's still publishing.
+watched 3600 npx --yes \
   -p semantic-release@25 -p @semantic-release/exec@7 -p @semantic-release/github@12 \
   semantic-release --no-ci "$@"

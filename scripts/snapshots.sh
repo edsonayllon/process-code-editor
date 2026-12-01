@@ -9,6 +9,7 @@
 # The windows open on screen for a few seconds each; leave the pointer off them.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+source scripts/timeout.sh
 
 ONLY="${1:-}"
 OUT="$PWD/build/snapshots"
@@ -40,7 +41,7 @@ shot() {
   for appearance in dark light; do
     local file="$OUT/$name-$appearance.png"
     rm -f "$file"
-    perl -e 'alarm 40; exec @ARGV' "$BIN" "$@" --appearance "$appearance" --snapshot "$file" >/dev/null 2>&1 || true
+    limit 40 "$BIN" "$@" --appearance "$appearance" --snapshot "$file" >/dev/null 2>&1 || true
     [ -f "$file" ] && echo "$file" || echo "FAILED: $name-$appearance" >&2
   done
 }

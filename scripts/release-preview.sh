@@ -9,6 +9,7 @@
 # The workflow .github/workflows/release-preview.yml runs it on pull requests into release and posts the result.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+source scripts/timeout.sh
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/release-preview.XXXXXX")
 trap 'rm -rf "$work"' EXIT
@@ -37,8 +38,8 @@ module.exports.generateNotes = (_, { nextRelease }) => {
 JS
 
 # Without the CI's variables, so it reads the branch from git and doesn't stop because this is a pull request.
-# The alarm ends a hung run (npx fetching, say) after 4 minutes.
-(cd "$work/tree" && env -i PATH="$PATH" HOME="$HOME" perl -e 'alarm 240; exec @ARGV' npx --yes \
+# A hung run (npx fetching, say) is stopped after 4 minutes, with everything it started.
+(cd "$work/tree" && watched 240 env -i PATH="$PATH" HOME="$HOME" npx --yes \
   -p semantic-release@25 \
   semantic-release --dry-run --no-ci --branches release --repository-url "file://$work/origin.git" \
   --plugins @semantic-release/commit-analyzer,@semantic-release/release-notes-generator,"$work/capture.cjs" \
