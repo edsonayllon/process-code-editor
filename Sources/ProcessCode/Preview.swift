@@ -71,7 +71,7 @@ enum Markdown {
         func variables(_ appearance: NSAppearance) -> String {
             let colors: [(String, NSColor)] = [
                 ("bg", Theme.backgroundNS), ("text", Theme.textNS), ("muted", Theme.secondaryNS), ("border", Theme.borderNS),
-                ("panel", Theme.sidebarNS), ("link", NSColor(light: 0x0969da, dark: 0x4493f8)),
+                ("panel", Theme.panelNS), ("link", NSColor(light: 0x0969da, dark: 0x4493f8)),
                 ("comment", Theme.syntaxComment), ("string", Theme.syntaxString), ("constant", Theme.syntaxConstant),
                 ("keyword", Theme.syntaxKeyword), ("type", Theme.syntaxType), ("function", Theme.syntaxFunction), ("tag", Theme.syntaxTag),
             ]
@@ -234,7 +234,7 @@ struct PDFPreview: NSViewRepresentable {
         view.autoScales = true
         view.displayMode = .singlePageContinuous
         view.displaysPageBreaks = true
-        view.backgroundColor = Theme.sidebarNS
+        view.backgroundColor = Theme.panelNS
         return view
     }
 

@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import ProcessCode
 
@@ -194,6 +195,352 @@ final class MarkdownTests: AppTestCase {
         let html = Markdown.html("```swift\nlet x = \"<a>\"\n```")
         XCTAssertTrue(html.contains("<span class=\"t-keyword\">let</span>"))
         XCTAssertTrue(html.contains("<span class=\"t-string\">&quot;&lt;a&gt;&quot;</span>"), html)
+    }
+}
+
+final class ThemeTests: AppTestCase {
+    /// WCAG contrast ratio of two colours, resolved for one appearance.
+    private func contrast(_ a: NSColor, _ b: NSColor, in appearance: NSAppearance) -> Double {
+        func luminance(_ color: NSColor) -> Double {
+            var result = 0.0
+            appearance.performAsCurrentDrawingAppearance {
+                guard let c = color.usingColorSpace(.sRGB) else { return }
+                let linear = [c.redComponent, c.greenComponent, c.blueComponent].map { v -> Double in
+                    v <= 0.04045 ? Double(v) / 12.92 : pow((Double(v) + 0.055) / 1.055, 2.4)
+                }
+                result = 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+            }
+            return result
+        }
+        let (x, y) = (luminance(a), luminance(b))
+        return (max(x, y) + 0.05) / (min(x, y) + 0.05)
+    }
+
+    /// A row's plate: the text colour at `opacity`, over `surface`.
+    private func plate(_ opacity: Double, over surface: NSColor, in appearance: NSAppearance) -> NSColor {
+        var result = surface
+        appearance.performAsCurrentDrawingAppearance {
+            guard let top = NSColor(Color.primary).usingColorSpace(.sRGB), let bottom = surface.usingColorSpace(.sRGB) else { return }
+            let a = top.alphaComponent * opacity
+            result = NSColor(srgbRed: top.redComponent * a + bottom.redComponent * (1 - a),
+                             green: top.greenComponent * a + bottom.greenComponent * (1 - a),
+                             blue: top.blueComponent * a + bottom.blueComponent * (1 - a), alpha: 1)
+        }
+        return result
+    }
+
+    /// Text and secondary are what a selected or hovered row draws on its plate; tertiary moves up
+    /// to secondary there (`Theme.tertiary(lit:)`). The same holds for a tab track's plate, a tab
+    /// pointed at in it, and the plate under a chosen view mode.
+    func testTextKeepsContrastOnRowPlates() {
+        let texts: [(String, NSColor)] = [("text", Theme.textNS), ("secondary", Theme.secondaryNS)]
+        for name in [NSAppearance.Name.aqua, .darkAqua] {
+            let appearance = NSAppearance(named: name)!
+            for (surface, bg) in [("content", Theme.backgroundNS), ("sidebar", Theme.sidebarNS)] {
+                var plates: [(String, NSColor)] = [
+                    ("selected row", plate(Theme.selectedPlate, over: bg, in: appearance)),
+                    ("hovered row", plate(Theme.hoverPlate, over: bg, in: appearance)),
+                    ("tab track", plate(Theme.trackPlate, over: bg, in: appearance)),
+                    ("hovered tab", plate(Theme.hoverPlate, over: plate(Theme.trackPlate, over: bg, in: appearance), in: appearance)),
+                ]
+                // The view modes are in the top bar, over the content only.
+                if surface == "content" { plates.append(("picked mode", plate(Theme.pickedPlate, over: bg, in: appearance))) }
+                for (state, back) in plates {
+                    for (text, fg) in texts {
+                        let ratio = contrast(fg, back, in: appearance)
+                        XCTAssertGreaterThanOrEqual(ratio, 4.5, "\(text) on a \(state) over the \(surface) in \(name.rawValue): \(ratio)")
+                    }
+                }
+            }
+        }
+        XCTAssertEqual(Theme.tertiary(lit: true), Theme.secondary)
+        XCTAssertEqual(Theme.tertiary(lit: false), Theme.tertiary)
+        XCTAssertEqual(ModeTab.countColor, Theme.secondary, "the change count sits on the track's plate")
+    }
+
+    func testTextKeepsContrastOnEverySurface() {
+        let texts: [(String, NSColor)] = [("text", Theme.textNS), ("secondary", Theme.secondaryNS), ("tertiary", Theme.tertiaryNS)]
+        let surfaces: [(String, NSColor)] = [("content", Theme.backgroundNS), ("sidebar", Theme.sidebarNS)]
+        for name in [NSAppearance.Name.aqua, .darkAqua] {
+            let appearance = NSAppearance(named: name)!
+            for (text, fg) in texts {
+                for (surface, bg) in surfaces {
+                    let ratio = contrast(fg, bg, in: appearance)
+                    XCTAssertGreaterThanOrEqual(ratio, 4.5, "\(text) on \(surface) in \(name.rawValue): \(ratio)")
+                }
+            }
+        }
+    }
+
+    func testIgnoredNamesStandApartFromPlainOnes() {
+        XCTAssertEqual(SidebarName.color(nil, lit: false), Theme.secondary, "a plain name steps back")
+        XCTAssertEqual(SidebarName.color(nil, lit: true), Theme.text, "and comes forward when pointed at")
+        XCTAssertEqual(SidebarName.color(.ignored, lit: false), Theme.tertiary)
+        XCTAssertEqual(SidebarName.color(.ignored, lit: true), Theme.secondary, "tertiary is too faint on a row's plate")
+        XCTAssertTrue(SidebarName.isItalic(.ignored), "colour alone is too close to a plain name's")
+        XCTAssertFalse(SidebarName.isItalic(nil))
+        XCTAssertFalse(SidebarName.isItalic(.modified))
+        XCTAssertEqual(SidebarName.color(.modified, lit: false), Theme.modified)
+        XCTAssertEqual(SidebarName.color(.modified, lit: false, tinted: false), Theme.secondary, "a folder shows its state with a dot")
+    }
+}
+
+/// The system's close, minimise and zoom buttons in a window, which the app moves onto the middle
+/// of its own top bar. A macOS that lays them out some other way fails here, not on screen.
+final class WindowButtonTests: AppTestCase {
+    @MainActor
+    func testButtonsSitOnTheBarsMiddleAndTheBarKnowsWhereTheyEnd() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let remembers = Workspace.remembersState
+        Workspace.remembersState = false
+        defer { Workspace.remembersState = remembers }
+        let workspace = Workspace(root: root, launchAgent: false)
+        let controller = WorkspaceWindowController(workspace: workspace)
+        let window = try XCTUnwrap(controller.window)
+        defer { window.close() }
+        window.orderFront(nil)
+
+        func settle() { RunLoop.main.run(until: Date().addingTimeInterval(0.3)) }
+        func check(_ when: String) {
+            var end: CGFloat = 0
+            for kind in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
+                guard let button = window.standardWindowButton(kind) else { return XCTFail("no \(kind) button") }
+                let frame = button.convert(button.bounds, to: nil)
+                XCTAssertEqual(window.frame.height - frame.midY, Theme.barHeight / 2, accuracy: 0.5, "\(kind) \(when)")
+                end = max(end, frame.maxX)
+            }
+            XCTAssertEqual(workspace.windowButtonsEnd, end, accuracy: 0.5, "the bar's room for the buttons \(when)")
+        }
+
+        settle()
+        check("when the window opens")
+        window.setFrame(window.frame.insetBy(dx: 100, dy: 80), display: true)
+        settle()
+        check("after a resize")
+        window.toolbarStyle = .unifiedCompact
+        window.toolbarStyle = .unified
+        settle()
+        check("after the toolbar is laid out again")
+
+        // Leaving full screen fails with the window out of it after all (the case that can be made
+        // here): the buttons are its own again, and follow the next layout.
+        controller.windowWillExitFullScreen(Notification(name: NSWindow.willExitFullScreenNotification, object: window))
+        controller.windowDidFailToExitFullScreen(window)
+        XCTAssertFalse(workspace.isFullScreen)
+        window.toolbarStyle = .unifiedCompact
+        window.toolbarStyle = .unified
+        window.setFrame(window.frame.insetBy(dx: 20, dy: 20), display: true)
+        settle()
+        check("after leaving full screen failed")
+    }
+}
+
+/// Where the tabs sit as they scroll: piled at the ends and beside the active tab, which stays in
+/// the track, as in Finder.
+final class TabLayoutTests: AppTestCase {
+    private func layout(_ total: Int, active: Int?, room: CGFloat, offset: CGFloat = 0) -> TabLayout {
+        TabLayout.make(total: total, active: active, room: room, offset: offset, minWidth: 120, maxWidth: 220)
+    }
+
+    func testAllFitShareTheRoomSideBySide() {
+        let l = layout(3, active: 1, room: 900)
+        XCTAssertEqual(l.width, 220)
+        XCTAssertEqual(l.maxOffset, 0)
+        XCTAssertEqual(l.slots.map(\.x), [0, 220, 440])
+        XCTAssertEqual(l.slots.map(\.shown), [220, 220, 220])
+    }
+
+    /// The strip reads a slot for every tab, so there's one even when the bar leaves it no room.
+    func testEveryTabHasASlotWhateverTheRoom() {
+        for room: CGFloat in [0, 0.5, 1, 4, 60, 150, 700] {
+            for total in [1, 3, 12] {
+                XCTAssertEqual(layout(total, active: 0, room: room).slots.count, total, "\(total) tabs in \(room)")
+                XCTAssertEqual(layout(total, active: nil, room: room).slots.count, total, "\(total) tabs in \(room)")
+            }
+        }
+    }
+
+    func testEveryScrollKeepsTheTabsInTheTrackWithoutOverlap() {
+        // Rooms from a narrow bar's, where the tabs are at their least width and a pile barely
+        // fits beside the active tab, to a wide one's.
+        for room: CGFloat in [60, 150, 700] {
+            for total in [6, 12, 40] {
+                for active in [0, total / 2, total - 1, nil] {
+                    let maxOffset = layout(total, active: active, room: room).maxOffset
+                    for step in 0...20 {
+                        let offset = maxOffset * CGFloat(step) / 20
+                        let l = layout(total, active: active, room: room, offset: offset)
+                        let label = "room \(room), total \(total), active \(String(describing: active)), offset \(offset)"
+                        var end: CGFloat = 0
+                        for slot in l.slots {
+                            XCTAssertGreaterThanOrEqual(slot.x, 0, label)
+                            XCTAssertLessThanOrEqual(slot.x + l.width, room + 0.001, label)
+                            XCTAssertGreaterThanOrEqual(slot.shown, 0, label)
+                            if slot.shown > 0 {
+                                XCTAssertGreaterThanOrEqual(slot.lo, end - 0.001, "\(label): parts overlap")
+                                end = slot.hi
+                            }
+                        }
+                        if let active { XCTAssertEqual(l.slots[active].shown, l.width, "\(label): the active tab is whole") }
+                        let fit = min(total, Int(room / TabLayout.width(total: total, room: room, minWidth: 120, maxWidth: 220)), 4)
+                        XCTAssertGreaterThanOrEqual(l.slots.filter { $0.shown >= l.width - 0.001 }.count, fit, "\(label): too few whole tabs")
+                    }
+                }
+            }
+        }
+    }
+
+    func testTheLastTabActiveStaysAtTheEndWithAPileBeforeIt() {
+        // As in Finder: scrolled to the start, the active last tab holds the end of the track, and
+        // the tabs between pile up against it as slivers.
+        let l = layout(12, active: 11, room: 700)
+        XCTAssertEqual(l.slots[11].x, 700 - l.width)
+        XCTAssertEqual(l.slots[0].x, 0)
+        let slivers = l.slots.filter { $0.shown > 0 && $0.shown <= TabLayout.sliver + 0.001 }
+        XCTAssertEqual(slivers.count, TabLayout.maxSlivers)
+        // Scrolled to the end, the pile moves to the start.
+        let end = layout(12, active: 11, room: 700, offset: l.maxOffset)
+        XCTAssertEqual(end.slots[11].x, 700 - l.width)
+        XCTAssertEqual(end.slots.prefix(3).map(\.shown), [TabLayout.sliver, TabLayout.sliver, TabLayout.sliver])
+    }
+
+    func testRevealingATabScrollsOnlyAsFarAsItNeeds() {
+        let l = layout(12, active: nil, room: 700)
+        XCTAssertEqual(l.offset(revealing: 1), 0, "already in view")
+        let far = l.offset(revealing: 11)
+        XCTAssertEqual(far, l.maxOffset)
+        let back = layout(12, active: nil, room: 700, offset: far)
+        XCTAssertEqual(back.offset(revealing: 0), 0)
+        XCTAssertLessThan(back.offset(revealing: 6), far)
+    }
+}
+
+/// The tabs are laid over the strip's scroll view, so scrolling over them has to reach it, and
+/// clicks still reach the tabs.
+final class TabStripTests: AppTestCase {
+    struct Item: Identifiable { let id: Int }
+    final class Picks { var ids: [Int] = [] }
+
+    private func views(in view: NSView) -> [NSView] { [view] + view.subviews.flatMap(views(in:)) }
+
+    @MainActor
+    func testScrollingOverTheTabsScrollsTheRowAndClicksStillPickATab() throws {
+        let picks = Picks()
+        let strip = TabStrip(items: (0..<30).map(Item.init), activeID: 0, isSelected: { $0.id == 0 },
+                             newTab: {}, newTabHelp: "") { item, whole in
+            Tab(title: "Tab \(item.id)", selected: item.id == 0, closable: whole,
+                select: { picks.ids.append(item.id) }, close: {})
+        }
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 40), styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: strip.frame(width: 600, height: 40))
+        window.setFrameOrigin(.zero)
+        window.orderFront(nil)
+        defer { window.close() }
+        func settle() { RunLoop.main.run(until: Date().addingTimeInterval(0.3)) }
+        settle()
+
+        let row = try XCTUnwrap(views(in: try XCTUnwrap(window.contentView)).compactMap { $0 as? TabScrollRow.Row }.first)
+        let scroll = try XCTUnwrap(row.enclosingScrollView)
+        XCTAssertEqual(scroll.contentView.bounds.origin.x, 0)
+
+        // A trackpad swipe to the left, with the pointer over a tab in the middle of the track. The
+        // window is at the screen's origin, so where the event is on screen is where it is in the window.
+        let screenHeight = try XCTUnwrap(NSScreen.screens.first).frame.height
+        for phase in [NSEvent.Phase.began, .changed, .changed, .ended] {
+            let cg = try XCTUnwrap(CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: 0,
+                                           wheel2: phase == .ended ? 0 : -60, wheel3: 0))
+            cg.location = CGPoint(x: 300, y: screenHeight - 20)
+            cg.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
+            cg.setIntegerValueField(.scrollWheelEventScrollPhase, value: Int64(phase.rawValue))
+            let event = try XCTUnwrap(NSEvent(cgEvent: cg))
+            XCTAssertNil(row.forward(event, in: window), "a scroll over the tabs is the scroll view's")
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        }
+        settle()
+        XCTAssertGreaterThan(scroll.contentView.bounds.origin.x, 0, "the row scrolled")
+
+        // A click in the middle of the track picks the tab there.
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            let event = try XCTUnwrap(NSEvent.mouseEvent(with: type, location: NSPoint(x: 300, y: 20), modifierFlags: [],
+                                                         timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                                                         context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+            window.sendEvent(event)
+        }
+        settle()
+        XCTAssertEqual(picks.ids.count, 1, "the click reached a tab")
+    }
+}
+
+/// The bar across the top of the content, at the least width the content can have.
+final class TopBarTests: AppTestCase {
+    @MainActor
+    func testTheFullestBarFitsTheNarrowestContent() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("a-folder-with-a-long-name-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let paper = root.appendingPathComponent("paper.tex"), notes = root.appendingPathComponent("notes.md")
+        try "\\documentclass{article}".write(to: paper, atomically: true, encoding: .utf8)
+        try "# Notes".write(to: notes, atomically: true, encoding: .utf8)
+        let workspace = Workspace(root: root, launchAgent: false)
+        defer { workspace.close() }
+        workspace.open(notes)
+        workspace.open(paper)
+        let document = try XCTUnwrap(workspace.activeDocument)
+        XCTAssertTrue(document.isTeX)
+        document.build = .failed("! Undefined control sequence.")
+
+        let bar = NSHostingController(rootView: TopBar(workspace: workspace))
+        func width(at proposed: CGFloat) -> CGFloat { bar.sizeThatFits(in: CGSize(width: proposed, height: Theme.barHeight)).width }
+        XCTAssertLessThanOrEqual(width(at: Theme.minContentWidth), Theme.minContentWidth, "the bar overflows the narrowest content")
+        XCTAssertLessThanOrEqual(width(at: 1200), 1200)
+        // Not so wide a minimum that it costs the sidebar room for nothing.
+        XCTAssertGreaterThan(width(at: Theme.minContentWidth - 40), Theme.minContentWidth - 40, "the minimum could be smaller")
+    }
+
+    /// The folder's name is as wide as the name, not the whole of its limit, so the tabs follow it.
+    @MainActor
+    func testTheFolderNameIsAsWideAsTheName() {
+        func width(_ name: String, at proposed: CGFloat) -> CGFloat {
+            NSHostingController(rootView: FolderName(name: name)).sizeThatFits(in: CGSize(width: proposed, height: 40)).width
+        }
+        XCTAssertLessThan(width("app", at: 500), 60, "a short name leaves a gap before the tabs")
+        // Cut short to whole letters, so a little under the limit.
+        let long = String(repeating: "a-long-folder-name-", count: 6)
+        XCTAssertLessThanOrEqual(width(long, at: 500), FolderName.maxWidth)
+        XCTAssertGreaterThan(width(long, at: 500), FolderName.maxWidth - 12)
+        XCTAssertLessThanOrEqual(width(long, at: 100), 100, "shorter when the bar runs out of room")
+        XCTAssertEqual(width(long, at: 20), FolderName.minWidth, accuracy: 0.5)
+    }
+
+    /// The window can't be made narrower than the sidebar and the content's least width.
+    @MainActor
+    func testTheWindowKeepsRoomForTheContent() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let workspace = Workspace(root: root, launchAgent: false)
+        defer { workspace.close() }
+        workspace.sidebarWidth = 480
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 800, height: 600), styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        workspace.window = window
+        XCTAssertEqual(workspace.sidebarWidth, 800 - Theme.minContentWidth, "a sidebar kept from a wider window gives way")
+        workspace.sidebarWidth = 300
+        XCTAssertEqual(window.minSize.width, 300 + Theme.minContentWidth)
+        workspace.sidebarWidth = 200
+        XCTAssertEqual(window.minSize.width, Workspace.minWindowSize.width, "never below the window's own least width")
+        workspace.sidebarWidth = 300
+        workspace.sidebarVisible = false
+        XCTAssertEqual(window.minSize.width, Workspace.minWindowSize.width)
+        // Narrowed while the sidebar is hidden, the window isn't widened when it's shown again:
+        // the sidebar gives way instead.
+        window.setFrame(NSRect(x: 0, y: 0, width: Workspace.minWindowSize.width, height: 600), display: false)
+        workspace.sidebarVisible = true
+        XCTAssertLessThanOrEqual(workspace.sidebarWidth, window.frame.width - Theme.minContentWidth, "the content keeps its least width")
+        XCTAssertLessThanOrEqual(window.minSize.width, window.frame.width)
     }
 }
 

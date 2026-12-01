@@ -34,16 +34,33 @@ extension NSColor {
 /// the dark git colours are softer tints of GitHub's hues.
 enum Theme {
     // Surfaces
-    static let backgroundNS = NSColor(light: 0xffffff, dark: 0x171918)
-    static let sidebarNS = NSColor(light: 0xf5f6f5, dark: 0x1d1f1e)
-    static let borderNS = NSColor(light: 0xdcdfdd, dark: 0x303432)
+    /// The surface you work on is the lighter one in both appearances, and the sidebar the darker,
+    /// so the eye goes to the work. In dark mode the two are 0.07 apart in OKLCH lightness.
+    static let backgroundNS = NSColor(light: 0xffffff, dark: 0x252726)
+    static let sidebarNS = NSColor(light: 0xf5f6f5, dark: 0x151716)
+    /// A raised plate inside the content: code blocks in a preview, the margin round a PDF's pages.
+    /// In dark mode a step (OKLCH L +0.025) above the content.
+    static let panelNS = NSColor(light: 0xf5f6f5, dark: 0x2b2d2c)
+    static let borderNS = NSColor(light: 0xdcdfdd, dark: 0x3a3e3c)
     /// The accent, washed into the surface.
     static let selectionNS = NSColor(light: 0xdfe2fd, dark: 0x343a66)
+    /// The plate behind a selected row or tab, and a hovered one: the text colour (`Color.primary`)
+    /// at these opacities. Only text and secondary are drawn on them (ThemeTests).
+    static let selectedPlate = 0.1
+    static let hoverPlate = 0.05
+    /// The pill under the chosen one of a set in a capsule track: a tab, a view mode.
+    static let pickedPlate = 0.12
+    /// The flat track a set of tabs sits in (`tabTrack`): a plate too, so what's drawn on it at
+    /// rest is held to a row's plate (ThemeTests).
+    static let trackPlate = 0.05
 
     // Text
     static let textNS = NSColor(light: 0x1f2328, dark: 0xdcdfdd)
-    static let secondaryNS = NSColor(light: 0x59636e, dark: 0x9a9f9c)
-    static let tertiaryNS = NSColor(light: 0x8a929b, dark: 0x808582)
+    /// Keeps 4.5:1 on a selected row's plate too.
+    static let secondaryNS = NSColor(light: 0x59636e, dark: 0xa5aaa7)
+    /// Keeps 4.5:1 against the content and the sidebar in both appearances (ThemeTests), but not on
+    /// a row's plate: a selected or hovered row uses secondary instead.
+    static let tertiaryNS = NSColor(light: 0x68717c, dark: 0x8a8f8c)
 
     // The accent is the icon's periwinkle (scripts/make-icon.swift), darkened in light mode to stay legible.
     // It marks where you are: the caret, the selection, the project that's open.
@@ -61,6 +78,8 @@ enum Theme {
     static let text = Color(nsColor: textNS)
     static let secondary = Color(nsColor: secondaryNS)
     static let tertiary = Color(nsColor: tertiaryNS)
+    /// Tertiary, or secondary on a selected or hovered row's plate, where tertiary is too faint to read.
+    static func tertiary(lit: Bool) -> Color { lit ? secondary : tertiary }
     static let accent = Color(nsColor: accentNS)
     /// The accent as a fill behind white, for the system's switches and pickers.
     static let accentFill = Color(nsColor: NSColor(light: 0x4f5bd5, dark: 0x6f7ae8))
@@ -71,8 +90,29 @@ enum Theme {
     static let radius: CGFloat = 8
     static let smallRadius: CGFloat = 6
     /// The height of the bar at the top of the sidebar and of the content, and of the terminal's bar.
-    static let barHeight: CGFloat = 52
+    /// 4 more than the system's own 52, for a fuller bar; the window's buttons are moved to its
+    /// middle to match (`WorkspaceWindowController.centreSystemButtons`).
+    static let barHeight: CGFloat = 56
+    /// The height of the glass controls in the top bars: the system's full toolbar size (the unified
+    /// toolbar's), not the compact one's 28.
+    static let barControlHeight: CGFloat = 36
+    /// The terminal's bar, with its tabs' track in the middle.
+    static let terminalBarHeight: CGFloat = 40
+    /// The room above the sidebar's go-to-file field: below the sidebar's bar in a window, and below
+    /// the title bar strip in full screen. With the room above the terminal's bar when it heads the
+    /// content (`terminalBarTop`), the field and the terminal's tabs beside it share a centre line.
+    static func filterTop(fullScreen: Bool) -> CGFloat {
+        // In a window the terminal's bar starts below the top bar and the line under it.
+        fullScreen ? 12 : 1 + (terminalBarHeight - barControlHeight) / 2
+    }
+    static func terminalBarTop(fullScreen: Bool) -> CGFloat {
+        fullScreen ? filterTop(fullScreen: true) + (barControlHeight - terminalBarHeight) / 2 : 0
+    }
     static let rowHeight: CGFloat = 28
+    /// The least width of the content beside the sidebar: what the top bar needs at its fullest (a
+    /// LaTeX file whose build failed), with the folder's name and the agent's button at their
+    /// smallest (TopBarTests). The sidebar can't be dragged, nor the window narrowed, past it.
+    static let minContentWidth: CGFloat = 460
 
     // Syntax colours (GitHub light and dark).
     static func syntaxColor(_ token: Token) -> NSColor {
@@ -144,10 +184,11 @@ struct IconButtonStyle: ButtonStyle {
         @Environment(\.isEnabled) private var enabled
 
         var body: some View {
+            let size = glass ? Theme.barControlHeight : 28
             let label = configuration.label
-                .font(.system(size: 13, weight: .medium))
+                .font(.system(size: glass ? 15 : 13, weight: .medium))
                 .foregroundStyle(active || hovering ? Theme.text : Theme.secondary)
-                .frame(width: 28, height: 28)
+                .frame(width: size, height: size)
             Group {
                 if glass {
                     label.glassEffect(.regular.tint(active ? Color.primary.opacity(0.12) : nil).interactive(enabled), in: Circle())
@@ -160,6 +201,24 @@ struct IconButtonStyle: ButtonStyle {
             .opacity(enabled ? 1 : 0.4)
             .onHover { hovering = $0 }
         }
+    }
+}
+
+extension View {
+    /// The flat capsule track that holds a set of tabs, as Finder's and Safari's do: the files and
+    /// terminals in their bars, Files and Changes in the sidebar. Only the chosen tab in it is glass
+    /// (`tabPill`).
+    func tabTrack() -> some View {
+        padding(2).background {
+            Capsule().fill(Color.primary.opacity(Theme.trackPlate))
+                .overlay(Capsule().strokeBorder(Color.primary.opacity(0.06)))
+        }
+    }
+
+    /// A tab in a `tabTrack`: a raised glass pill when chosen, a faint plate when pointed at.
+    func tabPill(selected: Bool, hovering: Bool) -> some View {
+        background(Color.primary.opacity(!selected && hovering ? Theme.hoverPlate : 0), in: Capsule())
+            .glassEffect(selected ? .regular : .identity, in: Capsule())
     }
 }
 

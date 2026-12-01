@@ -35,7 +35,7 @@ struct WorkspaceView: View {
                         switch phase {
                         case .began: dragStartWidth = workspace.sidebarWidth
                         case .moved(let right):
-                            workspace.sidebarWidth = min(max(dragStartWidth + right, 200), min(480, window.size.width - 320))
+                            workspace.sidebarWidth = min(max(dragStartWidth + right, 200), min(480, window.size.width - Theme.minContentWidth))
                         case .ended: workspace.saveState()
                         }
                     }
@@ -115,7 +115,7 @@ struct TopBar: View {
                 // where the content does.
                 HStack(spacing: 8) {
                     WindowButtons(workspace: workspace)
-                        .frame(width: 54, height: 16)
+                        .frame(width: WindowButtons.width, height: 16)
                     if workspace.sidebarVisible { Spacer(minLength: 0) }
                     Button { workspace.sidebarVisible.toggle() } label: { Image(systemName: "sidebar.left") }
                         .buttonStyle(IconButtonStyle(glass: true))
@@ -124,58 +124,42 @@ struct TopBar: View {
                 .frame(width: workspace.sidebarVisible ? workspace.sidebarWidth - 12 - 19 : nil)
                 .padding(.trailing, workspace.sidebarVisible ? 17 : 0)
             } else if !workspace.sidebarVisible {
-                // Room for the window's buttons, which the sidebar otherwise holds.
-                Color.clear.frame(width: 64)
+                // Room for the window's buttons, which the sidebar otherwise holds, measured where
+                // AppKit put them, so the sidebar's button follows them at the bar's spacing.
+                Color.clear.frame(width: max(0, workspace.windowButtonsEnd - 12))
                 Button { workspace.sidebarVisible = true } label: { Image(systemName: "sidebar.left") }
                     .buttonStyle(IconButtonStyle(glass: true))
                     .help("Show Sidebar (⌘B)")
             }
             // The folder's name stays at the start of the bar, ahead of any open files, so it's
             // always clear which folder the window is.
-            Text(workspace.name)
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(Theme.text)
-                .lineLimit(1)
-                .truncationMode(.middle)
-                // As wide as the name, up to a limit past which it's cut short in the middle.
-                .frame(maxWidth: 220, alignment: .leading)
-                .fixedSize(horizontal: true, vertical: false)
+            FolderName(name: workspace.name)
+                .layoutPriority(1)
                 .padding(.leading, 8)
                 .allowsHitTesting(false)
             if workspace.documents.isEmpty {
                 Spacer(minLength: 8)
             } else {
-                Rectangle().fill(Theme.border).frame(width: 1, height: 16)
-                    .padding(.horizontal, 2)
-                    .allowsHitTesting(false)
-                ScrollViewReader { proxy in
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 2) {
-                            ForEach(workspace.documents) { document in
-                                let atSide = document.id == workspace.sideDocumentID
-                                Tab(title: document.name, selected: (document.id == workspace.activeDocumentID || atSide) && workspace.editorShown,
-                                    dirty: document.isDirty, help: workspace.relativePath(of: document.url),
-                                    select: { workspace.activate(document) }, close: { workspace.close(document) })
-                                    .id(document.id)
-                                    .contextMenu {
-                                        if atSide {
-                                            Button("Close Side Pane") { workspace.closeSide() }
-                                        } else {
-                                            Button("Move to the Side") { workspace.open(document.url, toSide: true) }
-                                                .disabled(workspace.documents.count < 2)
-                                        }
-                                        Divider()
-                                        Button("Close Tab") { workspace.close(document) }
-                                        Button("Close Other Tabs") { workspace.closeTabs(keeping: document) }
-                                            .disabled(workspace.documents.count < 2)
-                                        Button("Close All Tabs") { workspace.closeTabs() }
-                                    }
+                TabStrip(items: workspace.documents, activeID: workspace.activeDocumentID,
+                         isSelected: { ($0.id == workspace.activeDocumentID || $0.id == workspace.sideDocumentID) && workspace.editorShown },
+                         glass: true, newTab: { workspace.newItem(directory: false) }, newTabHelp: "New File (⌘N)") { document, whole in
+                    let atSide = document.id == workspace.sideDocumentID
+                    Tab(title: document.name, selected: (document.id == workspace.activeDocumentID || atSide) && workspace.editorShown,
+                        dirty: document.isDirty, help: workspace.relativePath(of: document.url), closable: whole,
+                        select: { workspace.activate(document) }, close: { workspace.close(document) })
+                        .contextMenu {
+                            if atSide {
+                                Button("Close Side Pane") { workspace.closeSide() }
+                            } else {
+                                Button("Move to the Side") { workspace.open(document.url, toSide: true) }
+                                    .disabled(workspace.documents.count < 2)
                             }
+                            Divider()
+                            Button("Close Tab") { workspace.close(document) }
+                            Button("Close Other Tabs") { workspace.closeTabs(keeping: document) }
+                                .disabled(workspace.documents.count < 2)
+                            Button("Close All Tabs") { workspace.closeTabs() }
                         }
-                    }
-                    .onChange(of: workspace.activeDocumentID) { _, id in
-                        if let id { withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(id) } }
-                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -186,7 +170,8 @@ struct TopBar: View {
             if workspace.editorShown, let first = workspace.activeDocument?.video, let second = workspace.sideDocument?.video {
                 CompareControls(first: first, second: second)
             }
-            AgentButton(workspace: workspace)
+            // Keeps its name until the folder's has shrunk as far as it goes.
+            AgentButton(workspace: workspace).layoutPriority(2)
             Button { workspace.toggleTerminal() } label: { Image(systemName: "rectangle.bottomthird.inset.filled") }
                 .buttonStyle(IconButtonStyle(active: workspace.terminalVisible, glass: true))
                 .disabled(workspace.documents.isEmpty)
@@ -231,6 +216,10 @@ struct TopBar: View {
 /// system shows its own only while the menu bar is down, and these are always on screen.
 private struct WindowButtons: NSViewRepresentable {
     let workspace: Workspace
+    /// The system's spacing for a window with a full (unified) toolbar: 14 pt buttons, 23 pt apart.
+    /// The compact toolbar's 20 crowds them.
+    static let pitch: CGFloat = 23
+    static let width: CGFloat = pitch * 2 + 14
 
     final class Group: NSView {
         weak var workspace: Workspace?
@@ -250,7 +239,7 @@ private struct WindowButtons: NSViewRepresentable {
                 button.action = kind.1
                 // A full screen window can't be minimised.
                 if kind.0 == .miniaturizeButton { button.isEnabled = false }
-                button.setFrameOrigin(NSPoint(x: CGFloat(index) * 20, y: 0))
+                button.setFrameOrigin(NSPoint(x: CGFloat(index) * WindowButtons.pitch, y: 1))
                 addSubview(button)
             }
         }
@@ -280,7 +269,7 @@ private struct WindowButtons: NSViewRepresentable {
     }
 
     func makeNSView(context: Context) -> Group {
-        let group = Group(frame: NSRect(x: 0, y: 0, width: 54, height: 16))
+        let group = Group(frame: NSRect(x: 0, y: 0, width: WindowButtons.width, height: 16))
         group.workspace = workspace
         return group
     }
@@ -288,44 +277,326 @@ private struct WindowButtons: NSViewRepresentable {
     func updateNSView(_ group: Group, context: Context) {}
 }
 
-/// A tab in either bar: a rounded plate when selected, a close button on hover.
+/// The folder's name in the top bar: as wide as the name, up to a limit past which it's cut short
+/// in the middle, and shorter still when the bar runs out of room, down to a least width. Ahead of
+/// the tabs, which scroll.
+struct FolderName: View {
+    let name: String
+    static let minWidth: CGFloat = 48
+    static let maxWidth: CGFloat = 220
+
+    var body: some View {
+        // A frame with a least and a greatest width takes whatever it's offered between them, so
+        // a short name got the full 220 and left a gap before the tabs. The cap goes on what the
+        // name is offered instead, and the frame keeps only the least width.
+        WidthCap(max: Self.maxWidth) {
+            Text(name)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Theme.text)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .frame(minWidth: Self.minWidth, alignment: .leading)
+        }
+    }
+}
+
+/// Offers its content no more than `max` across, and is as wide as the content then is.
+private struct WidthCap: Layout {
+    let max: CGFloat
+
+    private func capped(_ proposal: ProposedViewSize) -> ProposedViewSize {
+        ProposedViewSize(width: Swift.min(proposal.width ?? max, max), height: proposal.height)
+    }
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        subviews.first?.sizeThatFits(capped(proposal)) ?? .zero
+    }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
+    }
+}
+
+/// Where each tab of a `TabStrip` sits, as in Finder and Safari. The tabs share the room equally
+/// between a least width their names can be read at and a greatest one. Past the room for all of
+/// them at the least, they form a row that scrolls point by point under the fingers, and where
+/// it runs out of room the tabs pile up instead of leaving: at either end of the track, and on
+/// either side of the active tab, which stays in the track wherever the row is scrolled to. Each
+/// tab in a pile shows as a thin sliver, up to a few, and the next one out is cut off where the
+/// pile or the active tab starts.
+struct TabLayout: Equatable {
+    /// Where one tab is drawn (`x`, at the full width), and the part of the track it shows in,
+    /// from `lo` to `hi`, the rest being under its neighbours or the active tab.
+    struct Slot: Equatable {
+        var x: CGFloat
+        var lo: CGFloat
+        var hi: CGFloat
+        var shown: CGFloat { hi - lo }
+    }
+
+    var width: CGFloat
+    var slots: [Slot]
+    /// The scroll, kept in range: how far the row has moved back past its start. Where the tabs
+    /// are drawn follows the scroll as given, even past either end.
+    var offset: CGFloat
+    var maxOffset: CGFloat
+    var trackWidth: CGFloat
+
+    /// A tab in a pile shows as a sliver this wide, up to a few deep.
+    static let sliver: CGFloat = 7
+    static let maxSlivers = 3
+    private static func pile(_ count: Int) -> CGFloat { CGFloat(min(count, maxSlivers)) * sliver }
+
+    static func width(total: Int, room: CGFloat, minWidth: CGFloat, maxWidth: CGFloat) -> CGFloat {
+        guard total > 0 else { return 0 }
+        return min(room, min(maxWidth, max(minWidth, room / CGFloat(total)))).rounded(.down)
+    }
+
+    /// `active` stays in the track; the tabs before it pile up against its start and those after it
+    /// against its end.
+    static func make(total n: Int, active a: Int?, room: CGFloat, offset: CGFloat, minWidth: CGFloat, maxWidth: CGFloat) -> TabLayout {
+        let w = width(total: n, room: room, minWidth: minWidth, maxWidth: maxWidth)
+        // With no room at all, every tab is still given a slot, showing nothing: the strip reads
+        // one slot per tab.
+        guard n > 0, w > 0 else {
+            return TabLayout(width: 0, slots: Array(repeating: Slot(x: 0, lo: 0, hi: 0), count: max(n, 0)),
+                             offset: 0, maxOffset: 0, trackWidth: 0)
+        }
+        let maxOffset = max(0, CGFloat(n) * w - room)
+        // Thinner slivers where the track is barely wider than a tab, so a pile at each end still
+        // fits beside it and no tab is put before the track's start.
+        let sliver = min(Self.sliver, max(0, room - w) / CGFloat(2 * maxSlivers))
+        func pile(_ count: Int) -> CGFloat { CGFloat(min(count, maxSlivers)) * sliver }
+        // Past either end, as the scroll view bounces, the row follows it out and back.
+        let o = offset
+        let a = a.flatMap { (0..<n).contains($0) ? $0 : nil }
+        // Where the row puts each tab, held inside the track with room for the piles at its ends.
+        var x = (0..<n).map { i in min(max(CGFloat(i) * w - o, pile(i)), room - w - pile(n - 1 - i)) }
+        if let a {
+            for i in 0..<a { x[i] = max(pile(i), min(x[i], x[a] - pile(a - i))) }
+            for i in a + 1..<n { x[i] = min(room - w - pile(n - 1 - i), max(x[i], x[a] + pile(i - a))) }
+            // In order still, where the piles meet.
+            for i in (0..<a).reversed() { x[i] = min(x[i], x[i + 1]) }
+            for i in a + 1..<n { x[i] = max(x[i], x[i - 1]) }
+        }
+        // Before the active tab (or everywhere, with none) a tab shows until the next one starts;
+        // after it, from where the one before ends.
+        let slots = (0..<n).map { i -> Slot in
+            if let a, i > a {
+                return Slot(x: x[i], lo: min(x[i - 1] + w, x[i] + w), hi: x[i] + w)
+            }
+            if let a, i == a { return Slot(x: x[i], lo: x[i], hi: x[i] + w) }
+            let end = i + 1 < n ? x[i + 1] : x[i] + w
+            return Slot(x: x[i], lo: x[i], hi: max(x[i], min(end, x[i] + w)))
+        }
+        return TabLayout(width: w, slots: slots, offset: min(max(o, 0), maxOffset), maxOffset: maxOffset, trackWidth: min(CGFloat(n) * w, room))
+    }
+
+    /// The scroll that brings tab `index` out where it would be in the row, clear of the piles,
+    /// moving no further than that.
+    func offset(revealing index: Int) -> CGFloat {
+        let n = slots.count
+        guard (0..<n).contains(index) else { return offset }
+        let natural = CGFloat(index) * width
+        let lead = index == 0 ? 0 : Self.pile(Self.maxSlivers)
+        let trail = index == n - 1 ? 0 : Self.pile(Self.maxSlivers)
+        var o = offset
+        if natural - o < lead { o = natural - lead }
+        if natural - o > trackWidth - width - trail { o = natural - (trackWidth - width - trail) }
+        return min(max(o, 0), maxOffset)
+    }
+}
+
+/// The row a `TabStrip`'s scroll view scrolls through. Nothing is drawn in it: the tabs are laid
+/// over the scroll view, in the track's own coordinates, so the scroll view never moves them itself
+/// a frame before they're put back where the scroll says. Over them, scrolling would reach the
+/// tabs and stop there, so this hands it on to the scroll view.
+struct TabScrollRow: NSViewRepresentable {
+    final class Row: NSView {
+        private var monitor: Any?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let monitor { NSEvent.removeMonitor(monitor) }
+            monitor = nil
+            guard window != nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
+                self?.forward(event, in: event.window) ?? event
+            }
+        }
+
+        isolated deinit {
+            if let monitor { NSEvent.removeMonitor(monitor) }
+        }
+
+        /// Hands `event` to the scroll view when it's over something drawn on top of it in the same
+        /// view (the tabs), and returns nil then. Anything else goes on as it came: an event the
+        /// scroll view gets anyway, or one for a view of its own over the strip.
+        func forward(_ event: NSEvent, in eventWindow: NSWindow?) -> NSEvent? {
+            guard let window, eventWindow === window, let scroll = enclosingScrollView,
+                  scroll.bounds.contains(scroll.convert(event.locationInWindow, from: nil)) else { return event }
+            let frame = window.contentView?.superview ?? window.contentView
+            guard let hit = frame?.hitTest(event.locationInWindow), !hit.isDescendant(of: scroll),
+                  scroll.isDescendant(of: hit) else { return event }
+            scroll.scrollWheel(with: event)
+            return nil
+        }
+    }
+
+    func makeNSView(context: Context) -> Row { Row() }
+    func updateNSView(_ row: Row, context: Context) {}
+}
+
+/// The open files or terminals as tabs, laid out as Finder's are: one capsule track holding tabs
+/// of equal width with a thin line between each two, the selected one a glass pill, and a + after
+/// the track. The track itself is a flat plate, as Finder's and Safari's are, so the selected tab
+/// is the one glass thing in it. Past the room for every tab, the row scrolls in a system scroll
+/// view, with its momentum and its bounce at the ends, and from where it's scrolled to each tab is
+/// drawn at its place in the track, piled up at the ends and beside the active tab (`TabLayout`).
+/// The tabs are laid over the scroll view rather than in it (`TabScrollRow`): in it, the scroll
+/// view moved them with the row a frame before they were put back, and the piles and the active
+/// tab shook as the row scrolled.
+struct TabStrip<Item: Identifiable, Content: View>: View {
+    let items: [Item]
+    /// Always in the track, and scrolled to where it would be in the row when it changes.
+    let activeID: Item.ID?
+    let isSelected: (Item) -> Bool
+    var glass = false
+    let newTab: () -> Void
+    let newTabHelp: String
+    /// A tab, and whether enough of it shows for its close button.
+    @ViewBuilder let tab: (Item, Bool) -> Content
+    @State private var hovered: Item.ID?
+    /// Where the scroll view is scrolled to, as it reports it.
+    @State private var offset: CGFloat = 0
+    @State private var position = ScrollPosition(x: 0)
+
+    static var minTabWidth: CGFloat { 120 }
+    static var maxTabWidth: CGFloat { 220 }
+    /// The track's height: the bar's control height in the top bar, the flat buttons' 28 plus the
+    /// track's edge in the terminal's.
+    static func height(glass: Bool) -> CGFloat { glass ? Theme.barControlHeight : 32 }
+    private var plusWidth: CGFloat { glass ? Theme.barControlHeight : 28 }
+
+    var body: some View {
+        GeometryReader { area in
+            // The + goes when there isn't room for it and one tab beside it; ⌘N and ⌘T still work.
+            let showsPlus = area.size.width >= Self.minTabWidth + 4 + 8 + plusWidth
+            let room = max(0, area.size.width - 4 - (showsPlus ? 8 + plusWidth : 0))
+            let active = items.firstIndex { $0.id == activeID }
+            let layout = TabLayout.make(total: items.count, active: active, room: room, offset: offset,
+                                        minWidth: Self.minTabWidth, maxWidth: Self.maxTabWidth)
+            HStack(spacing: 8) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    // The whole row, for the scroll view to scroll through. The tabs are over it.
+                    TabScrollRow()
+                        .frame(width: layout.width * CGFloat(items.count))
+                        .frame(maxHeight: .infinity)
+                }
+                .scrollPosition($position)
+                .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.x } action: { _, new in offset = new }
+                .overlay(alignment: .leading) {
+                    ZStack(alignment: .leading) {
+                        ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                            let slot = layout.slots[index]
+                            // Enough of it shows for the close button at its leading end.
+                            let whole = slot.lo - slot.x <= 6 && slot.hi - slot.x >= 24
+                            tab(item, whole)
+                                .frame(width: layout.width)
+                                // Only its own part of the track; under its neighbours it's hidden.
+                                .mask(alignment: .leading) {
+                                    Rectangle().frame(width: max(0, slot.shown)).offset(x: slot.lo - slot.x)
+                                }
+                                .onHover { inside in
+                                    if inside { hovered = item.id } else if hovered == item.id { hovered = nil }
+                                }
+                                .offset(x: slot.x)
+                                .allowsHitTesting(slot.shown > 0.5)
+                                // What shows of each tab is on top of what's hidden: the active tab over
+                                // all, and toward it, each over the one before.
+                                .zIndex(index == active ? Double(items.count + 1)
+                                        : active.map { index > $0 ? Double(items.count - index) : Double(index) } ?? Double(index))
+                        }
+                        // A line where one tab's part of the track meets the next, gone beside a pill so
+                        // the pill stands alone. In a pile they're all that shows of its tabs.
+                        ForEach(Array(items.enumerated().dropFirst()), id: \.element.id) { index, item in
+                            let slot = layout.slots[index]
+                            Theme.border.frame(width: 1, height: 16)
+                                .offset(x: slot.lo - 0.5)
+                                .opacity(slot.shown > 0.5 && !lit(item) && !lit(items[index - 1]) ? 1 : 0)
+                                .allowsHitTesting(false)
+                                .zIndex(Double(items.count + 2))
+                        }
+                    }
+                    .frame(width: layout.trackWidth, alignment: .leading)
+                    .frame(maxHeight: .infinity)
+                }
+                .frame(width: layout.trackWidth)
+                .clipShape(Capsule())
+                .tabTrack()
+                .onAppear { if let active { position.scrollTo(x: layout.offset(revealing: active)) } }
+                .onChange(of: activeID) {
+                    if let active { withAnimation(.easeOut(duration: 0.2)) { position.scrollTo(x: layout.offset(revealing: active)) } }
+                }
+                if showsPlus {
+                    Button(action: newTab) { Image(systemName: "plus") }
+                        .buttonStyle(IconButtonStyle(glass: glass))
+                        .help(newTabHelp)
+                }
+            }
+            .frame(height: area.size.height)
+        }
+        .frame(height: Self.height(glass: glass))
+    }
+
+    private func lit(_ item: Item) -> Bool { isSelected(item) || hovered == item.id }
+}
+
+/// A tab in either bar's `TabStrip`: its title in the middle, a pill when selected, and a close
+/// button at its leading end on hover, where an unsaved file shows a dot.
 struct Tab: View {
     let title: String
     let selected: Bool
     var dirty = false
     var help = ""
+    /// Off while the close button is under a neighbouring tab, so a click on the sliver that
+    /// shows picks the tab instead of closing it.
+    var closable = true
+    /// The track's height less its edge.
+    var height: CGFloat = TabStrip<Document, EmptyView>.height(glass: true) - 4
     let select: () -> Void
     let close: () -> Void
     @State private var hovering = false
 
     var body: some View {
-        HStack(spacing: 4) {
+        ZStack {
             Text(title)
                 .font(.system(size: 13, weight: selected ? .medium : .regular))
                 .foregroundStyle(selected ? Theme.text : Theme.secondary)
                 .lineLimit(1)
-                .frame(maxWidth: 200)
-                .fixedSize()
+                // Cut short at the end, so a narrow tab still shows how the name starts.
+                .truncationMode(.tail)
+                // Clear of the close button at either end, so the title stays centred.
+                .padding(.horizontal, 26)
             Button(action: close) {
                 ZStack {
-                    // An unsaved file shows a dot where its close button is, until pointed at.
                     Circle().fill(Theme.text).frame(width: 7, height: 7).opacity(dirty && !hovering ? 1 : 0)
                     Image(systemName: "xmark")
-                        .font(.system(size: 8, weight: .bold))
+                        .font(.system(size: 9, weight: .bold))
                         .foregroundStyle(Theme.secondary)
-                        .opacity(hovering || (selected && !dirty) ? 1 : 0)
+                        .opacity(hovering && closable ? 1 : 0)
                 }
-                .frame(width: 16, height: 16)
+                .frame(width: 18, height: 18)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .allowsHitTesting(closable)
             .help("Close")
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.leading, 6)
         }
-        .padding(.leading, 10)
-        .padding(.trailing, 4)
-        .frame(height: 28)
-        .background(Color.primary.opacity(selected ? 0.1 : (hovering ? 0.05 : 0)), in: RoundedRectangle(cornerRadius: Theme.smallRadius))
-        .contentShape(Rectangle())
+        .frame(maxWidth: .infinity)
+        .frame(height: height)
+        .tabPill(selected: selected, hovering: hovering)
+        .contentShape(Capsule())
         .onHover { hovering = $0 }
         .onTapGesture(perform: select)
         .help(help)
@@ -343,7 +614,7 @@ private struct DocumentControls: View {
             if document.isTeX {
                 switch document.build {
                 case .running:
-                    ProgressView().controlSize(.small).frame(width: 28, height: 28)
+                    ProgressView().controlSize(.small).frame(width: Theme.barControlHeight, height: Theme.barControlHeight)
                 case .failed(let log):
                     Button { showingLog = true } label: {
                         Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.deleted)
@@ -381,10 +652,10 @@ private struct DocumentControls: View {
     private func mode(_ mode: Document.Mode, icon: String, help: String) -> some View {
         Button { document.mode = mode } label: {
             Image(systemName: icon)
-                .font(.system(size: 12, weight: .medium))
+                .font(.system(size: 14, weight: .medium))
                 .foregroundStyle(document.mode == mode ? Theme.text : Theme.secondary)
-                .frame(width: 32, height: 24)
-                .background(Color.primary.opacity(document.mode == mode ? 0.12 : 0), in: Capsule())
+                .frame(width: 40, height: Theme.barControlHeight - 4)
+                .background(Color.primary.opacity(document.mode == mode ? Theme.pickedPlate : 0), in: Capsule())
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -413,9 +684,9 @@ private struct CompareControls: View {
     private func button(_ icon: String, help: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: icon)
-                .font(.system(size: 11, weight: .medium))
+                .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(Theme.text)
-                .frame(width: 32, height: 24)
+                .frame(width: 40, height: Theme.barControlHeight - 4)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -431,14 +702,18 @@ private struct AgentButton: View {
     var body: some View {
         HStack(spacing: 0) {
             Button { workspace.startAgent() } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "play.fill").font(.system(size: 10))
-                    Text(settings.agent?.name ?? "Choose Agent").font(.system(size: 13, weight: .medium))
+                // Just the symbol when the bar runs out of room; the tooltip still names the agent.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "play.fill").font(.system(size: 11))
+                        Text(settings.agent?.name ?? "Choose Agent").font(.system(size: 13, weight: .medium)).fixedSize()
+                    }
+                    Image(systemName: "play.fill").font(.system(size: 11))
                 }
                 .foregroundStyle(Theme.text)
-                .padding(.leading, 12)
-                .padding(.trailing, 8)
-                .frame(height: 28)
+                .padding(.leading, 14)
+                .padding(.trailing, 10)
+                .frame(height: Theme.barControlHeight)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -457,12 +732,12 @@ private struct AgentButton: View {
                 Divider()
                 Button("Other…") { NSApp.sendAction(#selector(AppDelegate.showSettings(_:)), to: nil, from: nil) }
             } label: {
-                Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold))
+                Image(systemName: "chevron.down").font(.system(size: 10, weight: .bold))
             }
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
             .foregroundStyle(Theme.secondary)
-            .frame(width: 28, height: 28)
+            .frame(width: 32, height: Theme.barControlHeight)
             .help("Choose which agent starts")
         }
         .padding(.leading, 2)
@@ -589,18 +864,23 @@ private struct TerminalPanel: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 4) {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 4) {
-                        ForEach(workspace.terminals) { session in
-                            TerminalTab(session: session, selected: session.id == workspace.activeTerminalID,
-                                        select: { workspace.select(session) }, close: { workspace.close(session) })
-                        }
-                        Button { workspace.newTerminal() } label: { Image(systemName: "plus") }
-                            .buttonStyle(IconButtonStyle())
-                            .help("New Terminal Tab (⌘T)")
+                if workspace.terminals.count > 1 {
+                    TabStrip(items: workspace.terminals, activeID: workspace.activeTerminalID,
+                             isSelected: { $0.id == workspace.activeTerminalID },
+                             newTab: { workspace.newTerminal() }, newTabHelp: "New Terminal Tab (⌘T)") { session, whole in
+                        TerminalTab(session: session, selected: session.id == workspace.activeTerminalID, closable: whole,
+                                    select: { workspace.select(session) }, close: { workspace.close(session) })
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.trailing, 4)
+                } else {
+                    // One terminal needs no tabs, as one window needs none in Finder or Safari:
+                    // only the + that opens a second.
+                    Button { workspace.newTerminal() } label: { Image(systemName: "plus") }
+                        .buttonStyle(IconButtonStyle())
+                        .help("New Terminal Tab (⌘T)")
+                    Spacer(minLength: 4)
                 }
-                Spacer(minLength: 8)
                 // Only where there's room for margins is there anything to switch.
                 if Settings.sideMargin(available: width - 12, readable: settings.readableWidth) > 0 {
                     Button { settings.margins.toggle() } label: {
@@ -627,7 +907,9 @@ private struct TerminalPanel: View {
                 }
             }
             .padding(.horizontal, 12)
-            .frame(height: 40)
+            .frame(height: Theme.terminalBarHeight)
+            // At the top of the content, the tabs line up with the go-to-file field beside them.
+            .padding(.top, underEditor ? 0 : Theme.terminalBarTop(fullScreen: workspace.isFullScreen))
             .fadesInFocusMode(workspace)
             // With the bars faded, the folder's name stays, over the terminal's text and starting
             // where it starts, so one focused window can be told from another.
@@ -637,6 +919,8 @@ private struct TerminalPanel: View {
                     .foregroundStyle(Theme.secondary)
                     .lineLimit(1)
                     .padding(.leading, 12 + (settings.margins ? Settings.sideMargin(available: width - 12, readable: settings.readableWidth) : 0))
+                    // Below the room above the bar too, so it's on the tabs' line.
+                    .padding(.top, underEditor ? 0 : Theme.terminalBarTop(fullScreen: workspace.isFullScreen))
                     .opacity(workspace.barsHidden ? 1 : 0)
                     .animation(.easeInOut(duration: 0.25), value: workspace.barsHidden)
                     .allowsHitTesting(false)
@@ -650,6 +934,8 @@ private struct TerminalPanel: View {
                 ReadableColumn(leading: underEditor ? settings.codeLeading : 12, centred: !underEditor, onMarginClick: session.focus) {
                     TerminalHost(session: session, focusToken: workspace.terminalFocusToken)
                 }
+                // Room between the tabs' track and the first line of text.
+                .padding(.top, 6)
                 .padding(.bottom, 8)
             } else {
                 MessageView(icon: "terminal", title: "No terminal open") {
@@ -706,11 +992,13 @@ private struct ReadableColumn<Content: View>: View {
 private struct TerminalTab: View {
     @ObservedObject var session: TerminalSession
     let selected: Bool
+    var closable = true
     let select: () -> Void
     let close: () -> Void
 
     var body: some View {
-        Tab(title: session.title, selected: selected, select: select, close: close)
+        Tab(title: session.title, selected: selected, closable: closable, height: TabStrip<TerminalSession, EmptyView>.height(glass: false) - 4,
+            select: select, close: close)
     }
 }
 

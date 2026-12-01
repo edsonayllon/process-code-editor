@@ -10,9 +10,7 @@ struct SidebarView: View {
         VStack(spacing: 0) {
             // The window's close, minimise and zoom buttons sit at the left of this bar. In full
             // screen they and the sidebar's button are in the title bar strip above.
-            if workspace.isFullScreen {
-                Color.clear.frame(height: 12)
-            } else {
+            if !workspace.isFullScreen {
                 HStack(spacing: 4) {
                     Spacer()
                     Button { workspace.sidebarVisible = false } label: { Image(systemName: "sidebar.left") }
@@ -25,6 +23,7 @@ struct SidebarView: View {
             }
 
             filterField
+                .padding(.top, Theme.filterTop(fullScreen: workspace.isFullScreen))
                 .padding(.horizontal, 12)
                 .padding(.bottom, 12)
 
@@ -70,8 +69,8 @@ struct SidebarView: View {
                 .buttonStyle(.plain)
             }
         }
-        .padding(.horizontal, 10)
-        .frame(height: 30)
+        .padding(.horizontal, 12)
+        .frame(height: Theme.barControlHeight)
         .glassEffect(.regular, in: Capsule())
     }
 
@@ -103,12 +102,15 @@ struct SidebarView: View {
     // MARK: Files and changes
 
     private var header: some View {
-        HStack(spacing: 4) {
-            ModeTab(title: "Files", selected: workspace.sidebarMode == .files) { workspace.sidebarMode = .files }
-            ModeTab(title: "Changes", count: workspace.git.changeCount, selected: workspace.sidebarMode == .changes) {
-                workspace.sidebarMode = .changes
+        HStack(spacing: 8) {
+            // Two tabs of equal width in a track, as the files and terminals are in theirs.
+            HStack(spacing: 0) {
+                ModeTab(title: "Files", selected: workspace.sidebarMode == .files) { workspace.sidebarMode = .files }
+                ModeTab(title: "Changes", count: workspace.git.changeCount, selected: workspace.sidebarMode == .changes) {
+                    workspace.sidebarMode = .changes
+                }
             }
-            Spacer()
+            .tabTrack()
             Menu {
                 Button("New File…") { workspace.newItem(directory: false) }
                 Button("New Folder…") { workspace.newItem(directory: true) }
@@ -198,7 +200,10 @@ struct SidebarView: View {
 }
 
 /// "Files" / "Changes 3": a text tab in the sidebar's header.
-private struct ModeTab: View {
+struct ModeTab: View {
+    /// The count of changes: on the track's plate whether chosen or not, so never tertiary, which
+    /// is too faint on a plate (`Theme.tertiary(lit:)`).
+    static let countColor = Theme.tertiary(lit: true)
     let title: String
     var count = 0
     let selected: Bool
@@ -212,19 +217,39 @@ private struct ModeTab: View {
                 if count > 0 {
                     Text("\(count)")
                         .monospacedDigit()
-                        .foregroundStyle(selected ? Theme.secondary : Theme.tertiary)
+                        .foregroundStyle(Self.countColor)
                 }
             }
-            .font(.system(size: 13, weight: .medium))
-            .foregroundStyle(selected ? Theme.text : (hovering ? Theme.text : Theme.secondary))
+            .font(.system(size: 13, weight: selected ? .medium : .regular))
+            .foregroundStyle(selected || hovering ? Theme.text : Theme.secondary)
+            .lineLimit(1)
             .padding(.horizontal, 8)
-            .frame(height: 24)
-            .background(Color.primary.opacity(selected ? 0.1 : 0), in: RoundedRectangle(cornerRadius: Theme.smallRadius))
-            .contentShape(Rectangle())
+            .frame(maxWidth: .infinity)
+            .frame(height: 28)
+            .tabPill(selected: selected, hovering: hovering)
+            .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
     }
+}
+
+/// How a file's name is drawn in the tree and in the changes and search lists.
+enum SidebarName {
+    /// A name with no git colour is in secondary text until it's pointed at or selected, so the
+    /// sidebar steps back and the code is the strongest text in the window. An ignored name is a
+    /// step quieter, tertiary, and secondary on a row's plate, where tertiary is too faint to read.
+    /// `tinted` is false for a folder in the tree, which shows its state with a dot instead.
+    static func color(_ state: GitState?, lit: Bool, tinted: Bool = true) -> Color {
+        let plain = lit ? Theme.text : Theme.secondary
+        guard let state else { return plain }
+        if state == .ignored { return Theme.tertiary(lit: lit) }
+        return tinted ? state.color : plain
+    }
+
+    /// An ignored name is in italics as well: its tertiary is too near the plain names' secondary
+    /// to tell the two apart by colour, and it has no letter.
+    static func isItalic(_ state: GitState?) -> Bool { state == .ignored }
 }
 
 /// A file or folder in the tree. Dragging it onto the terminal types its path, as from Finder.
@@ -245,7 +270,8 @@ private struct TreeRowView: View {
                 .frame(width: 10)
             Text(row.name)
                 .font(.system(size: 13))
-                .foregroundStyle(nameColor(state))
+                .italic(SidebarName.isItalic(state))
+                .foregroundStyle(SidebarName.color(state, lit: selected || hovering, tinted: !row.isDirectory))
                 .lineLimit(1)
                 .truncationMode(.middle)
             Spacer(minLength: 4)
@@ -262,7 +288,7 @@ private struct TreeRowView: View {
         .padding(.leading, 8 + CGFloat(row.depth) * 12)
         .padding(.trailing, 8)
         .frame(height: Theme.rowHeight)
-        .background(Color.primary.opacity(selected ? 0.1 : (hovering ? 0.05 : 0)), in: RoundedRectangle(cornerRadius: Theme.smallRadius))
+        .background(Color.primary.opacity(selected ? Theme.selectedPlate : (hovering ? Theme.hoverPlate : 0)), in: RoundedRectangle(cornerRadius: Theme.smallRadius))
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .onDrag { NSItemProvider(object: row.url as NSURL) }
@@ -289,12 +315,6 @@ private struct TreeRowView: View {
         }
     }
 
-    private func nameColor(_ state: GitState?) -> Color {
-        guard let state else { return Theme.text }
-        if state == .ignored { return Theme.tertiary }
-        return row.isDirectory ? Theme.text : state.color
-    }
-
     private func copy(_ text: String) {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
@@ -315,13 +335,14 @@ private struct PathRow: View {
         HStack(spacing: 8) {
             Text(path.lastComponent + (path.hasSuffix("/") ? "/" : ""))
                 .font(.system(size: 13))
-                .foregroundStyle(state.map { $0 == .ignored ? Theme.tertiary : $0.color } ?? Theme.text)
+                .italic(SidebarName.isItalic(state))
+                .foregroundStyle(SidebarName.color(state, lit: selected || hovering))
                 .strikethrough(state == .deleted)
                 .lineLimit(1)
                 .layoutPriority(1)
             Text(directory)
                 .font(.system(size: 11))
-                .foregroundStyle(Theme.tertiary)
+                .foregroundStyle(Theme.tertiary(lit: selected || hovering))
                 .lineLimit(1)
                 .truncationMode(.head)
             Spacer(minLength: 4)
@@ -333,7 +354,7 @@ private struct PathRow: View {
         }
         .padding(.horizontal, 12)
         .frame(height: Theme.rowHeight)
-        .background(Color.primary.opacity(selected ? 0.1 : (hovering ? 0.05 : 0)), in: RoundedRectangle(cornerRadius: Theme.smallRadius))
+        .background(Color.primary.opacity(selected ? Theme.selectedPlate : (hovering ? Theme.hoverPlate : 0)), in: RoundedRectangle(cornerRadius: Theme.smallRadius))
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .onDrag { NSItemProvider(object: url as NSURL) }

@@ -41,12 +41,12 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         window.title = workspace.name
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
-        // An empty toolbar makes the title bar as tall as the app's own bars, which centres the
-        // window's buttons in them.
+        // An empty toolbar makes the title bar about as tall as the app's own bars; the window's
+        // buttons are then moved onto the bars' middle (followSystemButtons).
         window.toolbar = NSToolbar()
         window.toolbarStyle = .unified
         window.backgroundColor = Theme.backgroundNS
-        window.minSize = NSSize(width: 720, height: 420)
+        window.minSize = Workspace.minWindowSize
         window.tabbingMode = .disallowed
         window.isReleasedWhenClosed = false
         window.representedURL = workspace.root
@@ -61,9 +61,79 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         super.init(window: window)
         window.delegate = self
         workspace.window = window
+        followSystemButtons()
     }
 
     required init?(coder: NSCoder) { fatalError() }
+
+    // MARK: The window's buttons
+
+    /// Watches the window's close, minimise and zoom buttons for AppKit laying them out again.
+    private var buttonObservers: [NSObjectProtocol] = []
+    /// Set while the window goes into or out of full screen. AppKit moves the buttons into the
+    /// toolbar's strip, a window of its own, and back, and they're left to it until it's done.
+    private var changingMode = false
+
+    /// Whether a settling pass is already queued for after AppKit's layout.
+    private var settleQueued = false
+
+    /// macOS centres the window's buttons 26 points from the top, the middle of its own 52 point
+    /// title bar, whatever the toolbar holds: no item or toolbar style makes it place them lower.
+    /// The app's top bar is taller than that, so the buttons are put on its middle line instead,
+    /// and back there each time AppKit lays them out again. WindowButtonTests fails on a macOS
+    /// that stops honouring it.
+    private func followSystemButtons() {
+        for kind in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
+            guard let button = window?.standardWindowButton(kind) else { continue }
+            button.postsFrameChangedNotifications = true
+            buttonObservers.append(NotificationCenter.default.addObserver(
+                forName: NSView.frameDidChangeNotification, object: button, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.followLayout() }
+                })
+        }
+        followLayout()
+    }
+
+    /// Moves the buttons at once, so they don't flicker through a live resize, and once more after
+    /// AppKit's layout pass is over. When the toolbar is laid out again AppKit places them several
+    /// times in one pass and can have the last word on one of them; the second move settles it.
+    private func followLayout() {
+        centreSystemButtons()
+        guard !settleQueued else { return }
+        settleQueued = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            settleQueued = false
+            centreSystemButtons()
+            // Where the buttons end, for the room the top bar leaves them when the sidebar is
+            // hidden. Told here rather than during AppKit's layout, and only when it moves.
+            if let end = systemButtonsEnd, end != workspace.windowButtonsEnd { workspace.windowButtonsEnd = end }
+        }
+    }
+
+    /// Puts each button's middle on the top bar's. A position, not a nudge, so running it again
+    /// changes nothing. In full screen the bar draws buttons of its own (`WindowButtons`).
+    private func centreSystemButtons() {
+        guard let window, !workspace.isFullScreen, !changingMode else { return }
+        let middle = window.frame.height - Theme.barHeight / 2
+        for kind in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
+            guard let button = window.standardWindowButton(kind), let superview = button.superview else { continue }
+            let y = superview.convert(NSPoint(x: 0, y: middle), from: nil).y - button.frame.height / 2
+            if abs(button.frame.origin.y - y) > 0.25 { button.setFrameOrigin(NSPoint(x: button.frame.origin.x, y: y)) }
+        }
+    }
+
+    /// How far in from the window's left edge the buttons end, while they're in the window.
+    private var systemButtonsEnd: CGFloat? {
+        guard let window, !workspace.isFullScreen, !changingMode else { return nil }
+        let ends = [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton].compactMap { kind -> CGFloat? in
+            guard let button = window.standardWindowButton(kind), let superview = button.superview else { return nil }
+            return superview.convert(button.frame, to: nil).maxX
+        }
+        return ends.max()
+    }
+
+    func windowDidResize(_ notification: Notification) { followLayout() }
 
     /// Asks about running terminals before the window goes. Unsaved files are kept as drafts and
     /// reopened with the folder, so one is asked about only if its draft couldn't be kept.
@@ -114,6 +184,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
     // screen several keystrokes at a time, so it stays.
     func windowWillEnterFullScreen(_ notification: Notification) {
         workspace.isFullScreen = true
+        changingMode = true
         // The strip is 66 points tall with the unified toolbar, a wide band above and below the
         // bar's controls, and 40 with the compact one; an accessory under the compact one makes
         // it the bar's own height, so the bar looks the same in full screen as in a window.
@@ -136,6 +207,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
     }
 
     func windowDidEnterFullScreen(_ notification: Notification) {
+        changingMode = false
         guard titleBar == nil, let window,
               let strip = window.childWindows?.first(where: { $0.className.contains("ToolbarFullScreen") }),
               let container = strip.contentView?.subviews.last(where: { !$0.isHidden && $0.frame.height > 0 }),
@@ -168,6 +240,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
     }
 
     func windowWillExitFullScreen(_ notification: Notification) {
+        changingMode = true
         leaveFullScreen()
     }
 
@@ -175,10 +248,25 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
     /// back with the title bar, and SwiftUI then left the whole top bar out of the window.
     func windowDidExitFullScreen(_ notification: Notification) {
         (window?.contentView as? NSHostingView<WorkspaceView>)?.safeAreaRegions = []
+        changingMode = false
+        followLayout()
     }
 
     func windowDidFailToEnterFullScreen(_ window: NSWindow) {
         leaveFullScreen()
+        changingMode = false
+        followLayout()
+    }
+
+    /// The window stays full screen, but leaving had already taken the bar out of the strip and
+    /// shown the system's buttons: it's set up for full screen again, as when it went in.
+    func windowDidFailToExitFullScreen(_ window: NSWindow) {
+        guard window.styleMask.contains(.fullScreen) else {
+            // Out after all: as when it leaves.
+            return windowDidExitFullScreen(Notification(name: NSWindow.didExitFullScreenNotification, object: window))
+        }
+        windowWillEnterFullScreen(Notification(name: NSWindow.willEnterFullScreenNotification, object: window))
+        windowDidEnterFullScreen(Notification(name: NSWindow.didEnterFullScreenNotification, object: window))
     }
 
     private func leaveFullScreen() {
@@ -195,6 +283,8 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
     }
 
     func windowWillClose(_ notification: Notification) {
+        buttonObservers.forEach(NotificationCenter.default.removeObserver)
+        buttonObservers = []
         workspace.close()
         onClose?(self)
     }
@@ -211,7 +301,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     private var workspace: Workspace? {
         let window = NSApp.keyWindow ?? NSApp.mainWindow
-        // Only the window in front: with Settings or the welcome window in front, ⌘W and ⌘S do nothing here.
+        // Only the window in front: with Settings or the welcome window in front, ⌘S does nothing and ⌘W closes that window.
         return (window?.windowController as? WorkspaceWindowController)?.workspace
     }
 
@@ -456,7 +546,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         case #selector(save(_:)):
             return workspace?.focusedDocument?.kind == .text
         case #selector(closeTab(_:)):
-            return workspace?.focusedDocument != nil
+            // With no file open, or another window in front, ⌘W closes the window, as elsewhere on the Mac.
+            let tab = workspace?.focusedDocument != nil
+            item.title = tab ? "Close Tab" : "Close Window"
+            return tab || NSApp.keyWindow?.styleMask.contains(.closable) == true
         case #selector(cyclePreview(_:)):
             return workspace?.focusedDocument?.hasPreview == true
         case #selector(toggleSide(_:)):
@@ -512,7 +605,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     @objc func save(_ sender: Any?) { workspace?.saveActive() }
 
     @objc func closeTab(_ sender: Any?) {
-        if let workspace, let document = workspace.focusedDocument { workspace.close(document) }
+        if let workspace, let document = workspace.focusedDocument { workspace.close(document) } else { NSApp.keyWindow?.performClose(sender) }
     }
 
     @objc func toggleTerminalMaximized(_ sender: Any?) { workspace?.toggleTerminalMaximized() }

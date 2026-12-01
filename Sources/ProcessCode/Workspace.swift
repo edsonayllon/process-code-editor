@@ -65,10 +65,19 @@ final class Workspace: ObservableObject {
     @Published var rows: [TreeRow] = []
     @Published var git = GitStatus()
     @Published var sidebarMode = SidebarMode.files
-    @Published var sidebarVisible = true
-    @Published var sidebarWidth: CGFloat = 256
+    @Published var sidebarVisible = true {
+        didSet {
+            // Shown again in a window narrowed while it was hidden, it gives way to the content.
+            if sidebarVisible { fitSidebar() }
+            keepRoomForContent()
+        }
+    }
+    @Published var sidebarWidth: CGFloat = 256 { didSet { keepRoomForContent() } }
     /// In full screen the window's buttons and the top bar are in a strip above the content.
     @Published var isFullScreen = false
+    /// How far in from the window's left edge its close, minimise and zoom buttons end, as AppKit
+    /// places them (WorkspaceWindowController.centreSystemButtons). 79 on macOS 27: 19 in, 23 apart.
+    @Published var windowButtonsEnd: CGFloat = 79
     @Published var selectedPath: String?
     @Published var filter = "" { didSet { updateFilter() } }
     @Published var filterResults: [String] = []
@@ -100,7 +109,28 @@ final class Workspace: ObservableObject {
     private var documentObservers: [String: AnyCancellable] = [:]
     private let defaults = UserDefaults.standard
     /// The window this folder is open in.
-    weak var window: NSWindow?
+    weak var window: NSWindow? {
+        didSet {
+            // A sidebar width kept from a wider window gives way to the content in this one.
+            fitSidebar()
+            keepRoomForContent()
+        }
+    }
+
+    /// The narrowest the window may be: the sidebar and the content's least width
+    /// (`Theme.minContentWidth`), so the window can't be made too narrow for the top bar.
+    static let minWindowSize = NSSize(width: 720, height: 420)
+    /// Narrows the sidebar to leave the content its least width in the window as it is: raising
+    /// the window's `minSize` doesn't widen a window that's already narrower.
+    private func fitSidebar() {
+        if let window, sidebarWidth > window.frame.width - Theme.minContentWidth {
+            sidebarWidth = max(200, window.frame.width - Theme.minContentWidth)
+        }
+    }
+    private func keepRoomForContent() {
+        let width = (sidebarVisible ? sidebarWidth : 0) + Theme.minContentWidth
+        window?.minSize = NSSize(width: max(Workspace.minWindowSize.width, width), height: Workspace.minWindowSize.height)
+    }
     /// Undo for what's done to files in the sidebar (moving them to the Trash). Each editor keeps
     /// its own history for its text.
     let fileUndo = ClockedUndoManager()
