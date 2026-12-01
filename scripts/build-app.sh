@@ -6,6 +6,38 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+# Runs a command and stops it if it is still going after $1 seconds, so a stuck step fails in minutes
+# (macOS has no timeout(1)). The alarm survives exec, so it ends the command itself.
+limit() {
+  local seconds="$1" status=0
+  shift
+  perl -e 'alarm shift; exec @ARGV or die "$ARGV[0]: $!\n"' "$seconds" "$@" || status=$?
+  if [ "$status" -eq 142 ]; then
+    echo "Timed out: $* was still running after $seconds s, so it was stopped." >&2
+  fi
+  return "$status"
+}
+
+# Detaches every disk still attached from the disk image at $1, and fails if one stays. A file that is
+# attached can't be read by anything else: notarytool once waited 23 minutes to open a DMG that hdiutil's
+# helper had kept attached after making it.
+detach_image() {
+  local image dev
+  image="$(cd "$(dirname "$1")" && pwd -P)/$(basename "$1")"
+  attached() {
+    hdiutil info | awk -v p="$image" '
+      /^image-path/ { sub(/^image-path *: /, ""); hit = ($0 == p) }
+      hit && /^\/dev\/disk[0-9]+[ \t]/ { print $1; hit = 0 }'
+  }
+  for dev in $(attached); do
+    limit 60 hdiutil detach -force -quiet "$dev" 2>/dev/null || true
+  done
+  if [ -n "$(attached)" ]; then
+    echo "$1 is still attached ($(attached | tr '\n' ' ')); detach it and try again." >&2
+    return 1
+  fi
+}
+
 MODE="${1:-}"
 case "$MODE" in
   "" | --install | --update | --release) ;;
@@ -163,42 +195,59 @@ fi
 # Sparkle's helpers are signed from the inside out, as its documentation orders them, and without the
 # app's entitlements; the downloader keeps the ones it came with.
 FRAMEWORK="$APP/Contents/Frameworks/Sparkle.framework"
-codesign "${SIGN_FLAGS[@]}" --sign "${IDENTITY:--}" "$FRAMEWORK/Versions/B/XPCServices/Installer.xpc"
-codesign "${SIGN_FLAGS[@]}" --preserve-metadata=entitlements --sign "${IDENTITY:--}" "$FRAMEWORK/Versions/B/XPCServices/Downloader.xpc"
-codesign "${SIGN_FLAGS[@]}" --sign "${IDENTITY:--}" "$FRAMEWORK/Versions/B/Autoupdate"
-codesign "${SIGN_FLAGS[@]}" --sign "${IDENTITY:--}" "$FRAMEWORK/Versions/B/Updater.app"
-codesign "${SIGN_FLAGS[@]}" --sign "${IDENTITY:--}" "$FRAMEWORK"
-codesign "${SIGN_FLAGS[@]}" --entitlements "$ENTITLEMENTS" --sign "${IDENTITY:--}" "$APP"
+limit 300 codesign "${SIGN_FLAGS[@]}" --sign "${IDENTITY:--}" "$FRAMEWORK/Versions/B/XPCServices/Installer.xpc"
+limit 300 codesign "${SIGN_FLAGS[@]}" --preserve-metadata=entitlements --sign "${IDENTITY:--}" "$FRAMEWORK/Versions/B/XPCServices/Downloader.xpc"
+limit 300 codesign "${SIGN_FLAGS[@]}" --sign "${IDENTITY:--}" "$FRAMEWORK/Versions/B/Autoupdate"
+limit 300 codesign "${SIGN_FLAGS[@]}" --sign "${IDENTITY:--}" "$FRAMEWORK/Versions/B/Updater.app"
+limit 300 codesign "${SIGN_FLAGS[@]}" --sign "${IDENTITY:--}" "$FRAMEWORK"
+limit 300 codesign "${SIGN_FLAGS[@]}" --entitlements "$ENTITLEMENTS" --sign "${IDENTITY:--}" "$APP"
 codesign --verify --deep --strict "$APP"
 echo "Built $APP (signed with: ${IDENTITY:-ad-hoc})"
 
 if [ "$MODE" = "--release" ]; then
   DMG="build/ProcessCode.dmg"
-  STAGE="$(mktemp -d)"
-  MOUNT="$(mktemp -d)"
-  trap 'hdiutil detach "$MOUNT" -quiet >/dev/null 2>&1 || true; rm -rf "$STAGE"' EXIT
+  WORK="$(mktemp -d)"
+  STAGE="$WORK/stage"
+  MOUNT="$WORK/mount"
+  WRITABLE="$WORK/writable.dmg"
+  mkdir "$STAGE" "$MOUNT"
+  trap 'limit 60 hdiutil detach "$MOUNT" -quiet >/dev/null 2>&1 || true
+        [ ! -e "$WRITABLE" ] || detach_image "$WRITABLE" || true
+        rm -rf "$WORK"' EXIT
   cp -R "$APP" "$STAGE/"
   ln -s /Applications "$STAGE/Applications"
   rm -f "$DMG"
-  hdiutil create -quiet -volname "$APP_NAME" -srcfolder "$STAGE" -fs APFS -format UDZO "$DMG"
-  codesign --force --timestamp --sign "$IDENTITY" "$DMG"
+  # Made writable first and compressed after, because `hdiutil create -format UDZO` mounts the finished
+  # image itself, and once its helper kept that image attached afterwards. Made this way the image that
+  # ships is never attached until the check below; only the temporary writable one is.
+  limit 300 hdiutil create -quiet -volname "$APP_NAME" -srcfolder "$STAGE" -fs APFS -format UDRW "$WRITABLE"
+  detach_image "$WRITABLE"
+  limit 300 hdiutil convert -quiet "$WRITABLE" -format UDZO -o "$DMG"
+  detach_image "$DMG"
+  limit 300 codesign --force --timestamp --sign "$IDENTITY" "$DMG"
 
-  # --timeout keeps a stuck submission from waiting forever; Apple usually answers in a few minutes.
+  # The upload and Apple's answer get limits of their own: the upload takes seconds, so a stuck one fails
+  # within 5 minutes, while Apple can take up to the 20 minutes that wait allows to answer.
   echo "Notarising $DMG..."
-  xcrun notarytool submit "$DMG" --keychain-profile "$NOTARY_PROFILE" --wait --timeout 20m \
-    > build/notarytool.log 2>&1 || true
+  : > build/notarytool.log
+  limit 300 xcrun notarytool submit "$DMG" --keychain-profile "$NOTARY_PROFILE" >> build/notarytool.log 2>&1 || true
+  SUBMISSION="$(awk '$1 == "id:" { print $2; exit }' build/notarytool.log)"
+  if [ -n "$SUBMISSION" ]; then
+    limit 1260 xcrun notarytool wait "$SUBMISSION" --keychain-profile "$NOTARY_PROFILE" --timeout 20m \
+      >> build/notarytool.log 2>&1 || true
+  fi
   if ! grep -q "status: Accepted" build/notarytool.log; then
     cat build/notarytool.log >&2
-    echo "Notarisation failed. For the reasons: xcrun notarytool log <id> --keychain-profile $NOTARY_PROFILE" >&2
+    echo "Notarisation failed. For the reasons: xcrun notarytool log ${SUBMISSION:-<id>} --keychain-profile $NOTARY_PROFILE" >&2
     exit 1
   fi
-  xcrun stapler staple -q "$DMG"
+  limit 300 xcrun stapler staple -q "$DMG"
 
   # Check it the way Gatekeeper will on someone else's Mac: the disk image, then the app inside it.
-  xcrun stapler validate -q "$DMG"
-  spctl -a -t open --context context:primary-signature "$DMG"
-  hdiutil attach -quiet -nobrowse -readonly -mountpoint "$MOUNT" "$DMG"
-  spctl -a -t exec "$MOUNT/$APP_NAME.app"
+  limit 300 xcrun stapler validate -q "$DMG"
+  limit 300 spctl -a -t open --context context:primary-signature "$DMG"
+  limit 120 hdiutil attach -quiet -nobrowse -readonly -mountpoint "$MOUNT" "$DMG"
+  limit 300 spctl -a -t exec "$MOUNT/$APP_NAME.app"
   echo "Notarised $DMG ($(du -h "$DMG" | cut -f1 | tr -d ' '))"
 
   # The feed installed copies read: this one version, and the signature of its disk image. It is signed

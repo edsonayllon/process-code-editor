@@ -34,10 +34,38 @@ fi
 GH_TOKEN="${GH_TOKEN:-$(gh auth token)}"
 export GH_TOKEN
 
-[ -n "${1:-}" ] || swift test
+# Ends $1 and everything it started, deepest first.
+stop_tree() {
+  local child
+  for child in $(pgrep -P "$1"); do stop_tree "$child"; done
+  kill "$1" 2>/dev/null || true
+}
 
-# Pinned, and fetched by npx so the repo needs no package.json. The alarm ends a hung run after 40 minutes
-# (notarisation alone gives up after 20).
-perl -e 'alarm 2400; exec @ARGV' npx --yes \
+# Runs a command, and if it is still going after $1 minutes, stops it and everything it started (an alarm
+# on the command alone would leave build-app.sh and notarytool running). The slow steps in build-app.sh
+# have shorter limits of their own; this catches anything else. The watchdog's sleep writes nowhere, so it
+# can't hold a pipe open after the command ends.
+watched() {
+  local minutes="$1" run watchdog status=0
+  shift
+  "$@" &
+  run=$!
+  trap 'stop_tree "$run"; exit 130' INT TERM
+  ( sleep $((minutes * 60)) >/dev/null 2>&1
+    echo "Timed out: $1 was still running after $minutes minutes, so it was stopped." >&2
+    stop_tree "$run" ) &
+  watchdog=$!
+  wait "$run" || status=$?
+  stop_tree "$watchdog"
+  wait "$watchdog" 2>/dev/null || true
+  trap - INT TERM
+  return "$status"
+}
+
+[ -n "${1:-}" ] || watched 15 swift test
+
+# Pinned, and fetched by npx so the repo needs no package.json. A release takes about 5 minutes; notarising
+# can take up to 25 of the 35 allowed.
+watched 35 npx --yes \
   -p semantic-release@25 -p @semantic-release/exec@7 -p @semantic-release/github@12 \
   semantic-release --no-ci "$@"
