@@ -139,8 +139,8 @@ struct TopBar: View {
                     // It's put straight in its place by the window's buttons, where the sidebar's
                     // own button passes on its way out: it comes in once that one has gone by, and
                     // gives way at once to the one sliding back in. With nothing sliding (Reduce
-                    // Motion) it's there at once too.
-                    .transition(Theme.sidebarSlide() == nil ? .identity
+                    // Motion, or a window not on screen) it's there at once too.
+                    .transition(!workspace.sidebarSliding ? .identity
                                 : .asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.2).delay(0.16)),
                                               removal: .opacity.animation(.easeOut(duration: 0.08))))
             }

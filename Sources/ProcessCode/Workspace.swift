@@ -74,9 +74,24 @@ final class Workspace: ObservableObject {
             // Set again to what it already was (Go to File showing a sidebar that's shown).
             guard sidebarShown != sidebarVisible else { return }
             // With no window on screen (a test), or under Reduce Motion, it switches at once.
-            let slide = window?.isVisible == true ? Theme.sidebarSlide() : nil
-            if slide != nil { startSlide() }
-            withAnimation(slide) { sidebarShown = sidebarVisible }
+            guard window?.isVisible == true, let slide = Theme.sidebarSlide() else {
+                withAnimation(nil) { sidebarShown = sidebarVisible }
+                return
+            }
+            slides += 1
+            let id = slides
+            sidebarSliding = true
+            // It ends when the animation does, not a fixed time after the toggle: the animation only
+            // starts with the next frame. A toggle halfway starts a new slide, and the old one's end
+            // is ignored.
+            withAnimation(slide, completionCriteria: .removed) { sidebarShown = sidebarVisible } completion: { [weak self] in
+                MainActor.assumeIsolated { self?.endSlide(id) }
+            }
+            // In case the animation never reports back (a window that stops drawing), a little after
+            // it would have ended.
+            DispatchQueue.main.asyncAfter(deadline: .now() + Theme.sidebarSlideDuration + 0.5) { [weak self] in
+                self?.endSlide(id)
+            }
         }
     }
     // Three views of the sidebar, each for its own readers:
@@ -93,15 +108,8 @@ final class Workspace: ObservableObject {
     /// and focus mode wait for it to arrive.
     @Published private(set) var sidebarSliding = false
     private var slides = 0
-    private func startSlide() {
-        slides += 1
-        let slide = slides
-        sidebarSliding = true
-        // One toggled again halfway restarts the wait.
-        DispatchQueue.main.asyncAfter(deadline: .now() + Theme.sidebarSlideDuration) { [weak self] in
-            guard let self, self.slides == slide else { return }
-            self.sidebarSliding = false
-        }
+    private func endSlide(_ id: Int) {
+        if slides == id { sidebarSliding = false }
     }
     /// The sidebar has slid all the way in, where its resize handle goes.
     var sidebarArrived: Bool { sidebarShown && !sidebarSliding }

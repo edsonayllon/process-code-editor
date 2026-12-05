@@ -569,6 +569,53 @@ final class SidebarSlideTests: AppTestCase {
         XCTAssertEqual(content.frame, host.bounds, "let go, it fills the host")
     }
 
+    /// A terminal put in a host while it holds (a new host made mid-slide, which starts with no
+    /// size, or another tab switched to) keeps the width it already has rather than taking the
+    /// host's: none at all, or one that lasts only until the slide ends.
+    @MainActor
+    func testContentPutInAHoldingHostKeepsItsOwnWidth() {
+        let fresh = FillingHostView()
+        fresh.holdsWidth = true
+        let terminal = NSView(frame: NSRect(x: 0, y: 0, width: 500, height: 300))
+        fresh.show(terminal)
+        fresh.setFrameSize(NSSize(width: 380, height: 280))
+        fresh.needsLayout = true
+        fresh.layoutSubtreeIfNeeded()
+        XCTAssertEqual(terminal.frame, NSRect(x: 0, y: 0, width: 500, height: 280), "never squeezed to the new host's zero width")
+
+        let host = FillingHostView(frame: NSRect(x: 0, y: 0, width: 420, height: 300))
+        host.holdsWidth = true
+        let other = NSView(frame: NSRect(x: 0, y: 0, width: 600, height: 300))
+        host.show(other)
+        XCTAssertEqual(other.frame.width, 600, "not given the host's width mid-slide")
+        host.holdsWidth = false
+        host.layoutSubtreeIfNeeded()
+        XCTAssertEqual(other.frame, host.bounds)
+    }
+
+    /// A click in the strip beside a held terminal, narrower than its place, still gives it the keyboard.
+    @MainActor
+    func testAClickBesideAHeldTerminalGivesItTheKeyboard() throws {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 300), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let host = FillingHostView(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
+        window.contentView?.addSubview(host)
+        let terminal = NSTextView(frame: host.bounds)
+        host.show(terminal)
+        host.holdsWidth = true
+        host.setFrameSize(NSSize(width: 600, height: 300))
+        host.needsLayout = true
+        host.layoutSubtreeIfNeeded()
+        window.makeFirstResponder(nil)
+        let point = host.convert(NSPoint(x: 500, y: 150), to: nil)
+        XCTAssertTrue(window.contentView?.hitTest(point) === host, "the strip is the host's")
+        let click = try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseDown, location: point, modifierFlags: [], timestamp: 0,
+                                                     windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+        host.mouseDown(with: click)
+        XCTAssertTrue(window.firstResponder === terminal)
+    }
+
     /// In a window on screen, the terminal beside the sliding sidebar is resized once rather than on
     /// every frame: each new size is a SIGWINCH and a redraw for whatever runs in it. The resize
     /// handle and focus mode wait for the sidebar to arrive.
@@ -623,12 +670,13 @@ final class SidebarSlideTests: AppTestCase {
         let wide = terminal.frame.width
         workspace.sidebarVisible = true
         XCTAssertFalse(workspace.focusModePossible, "focus mode ends as soon as it's asked back")
-        wait(0.2)
+        wait(0.3)
         XCTAssertEqual(handles(), 0, "no handle over the content before the sidebar is there")
         workspace.sidebarVisible = false
-        wait(Theme.sidebarSlideDuration - 0.1)
+        // Past where the first slide would have ended, with most of the second still to go.
+        wait(0.2)
         XCTAssertTrue(workspace.sidebarSliding, "the second slide is still going")
-        wait(0.4)
+        wait(Theme.sidebarSlideDuration + 0.6)
         XCTAssertFalse(workspace.sidebarSliding)
         XCTAssertEqual(terminal.frame.width, wide)
         XCTAssertTrue(widths.isEmpty, "never resized: \(widths.sorted())")
