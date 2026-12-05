@@ -946,7 +946,12 @@ private struct TerminalPanel: View {
                 AgentMissingBar(session: session)
                 // Under the editor the text starts where the code does; alone, the column is centred.
                 ReadableColumn(leading: underEditor ? settings.codeLeading : 12, centred: !underEditor, onMarginClick: session.focus) {
-                    TerminalHost(session: session, focusToken: workspace.terminalFocusToken, holdsWidth: workspace.sidebarSliding)
+                    // Its place's size here is the one it settles at, not the ones it passes through
+                    // as the sidebar slides.
+                    GeometryReader { place in
+                        TerminalHost(session: session, focusToken: workspace.terminalFocusToken,
+                                     holdsWidth: workspace.sidebarSliding, settledWidth: place.size.width)
+                    }
                 }
                 // Room between the tabs' track and the first line of text.
                 .padding(.top, 6)

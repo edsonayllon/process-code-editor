@@ -553,20 +553,35 @@ final class SidebarSlideTests: AppTestCase {
         XCTAssertNotNil(Theme.sidebarSlide(reduceMotion: false))
     }
 
-    /// A host holding its content's width still gives it the height, and gives it the width once it lets go.
+    /// While its width is held, the content gets one width: the one the host settles at, at once
+    /// when that's wider, and when the host gets there when it's narrower. The height follows.
     @MainActor
-    func testAHostHoldingItsContentsWidthLetsGoOnce() {
+    func testAHoldingHostGivesItsContentOnlyTheWidthItSettlesAt() {
         let host = FillingHostView(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
         let content = NSView()
         host.show(content)
+        func resize(_ width: CGFloat, _ height: CGFloat = 300) {
+            host.setFrameSize(NSSize(width: width, height: height))
+            host.needsLayout = true
+            host.layoutSubtreeIfNeeded()
+        }
+        // Widening, as the sidebar slides out: the final width at once.
         host.holdsWidth = true
-        host.setFrameSize(NSSize(width: 600, height: 200))
-        host.needsLayout = true
-        host.layoutSubtreeIfNeeded()
-        XCTAssertEqual(content.frame, NSRect(x: 0, y: 0, width: 400, height: 200), "the width is held, the height follows")
+        host.settledWidth = 600
+        resize(450, 200)
+        XCTAssertEqual(content.frame, NSRect(x: 0, y: 0, width: 600, height: 200), "the width it settles at, the height as it is")
+        resize(550)
+        XCTAssertEqual(content.frame.width, 600)
+        // Turned back halfway: it keeps its width.
+        host.settledWidth = 400
+        resize(500)
+        XCTAssertEqual(content.frame.width, 600, "not narrowed until the host is there")
+        resize(400)
+        XCTAssertEqual(content.frame.width, 400, "the host there, so is the content")
+        // Let go, it follows the host again.
         host.holdsWidth = false
-        host.layoutSubtreeIfNeeded()
-        XCTAssertEqual(content.frame, host.bounds, "let go, it fills the host")
+        resize(380)
+        XCTAssertEqual(content.frame, host.bounds)
     }
 
     /// A terminal put in a host while it holds (a new host made mid-slide, which starts with no
@@ -576,15 +591,18 @@ final class SidebarSlideTests: AppTestCase {
     func testContentPutInAHoldingHostKeepsItsOwnWidth() {
         let fresh = FillingHostView()
         fresh.holdsWidth = true
+        fresh.settledWidth = 380
         let terminal = NSView(frame: NSRect(x: 0, y: 0, width: 500, height: 300))
         fresh.show(terminal)
+        XCTAssertEqual(terminal.frame.width, 500, "never squeezed to the new host's zero width")
         fresh.setFrameSize(NSSize(width: 380, height: 280))
         fresh.needsLayout = true
         fresh.layoutSubtreeIfNeeded()
-        XCTAssertEqual(terminal.frame, NSRect(x: 0, y: 0, width: 500, height: 280), "never squeezed to the new host's zero width")
+        XCTAssertEqual(terminal.frame, NSRect(x: 0, y: 0, width: 380, height: 280), "and given the width it settles at")
 
         let host = FillingHostView(frame: NSRect(x: 0, y: 0, width: 420, height: 300))
         host.holdsWidth = true
+        host.settledWidth = 300
         let other = NSView(frame: NSRect(x: 0, y: 0, width: 600, height: 300))
         host.show(other)
         XCTAssertEqual(other.frame.width, 600, "not given the host's width mid-slide")
@@ -603,7 +621,9 @@ final class SidebarSlideTests: AppTestCase {
         window.contentView?.addSubview(host)
         let terminal = NSTextView(frame: host.bounds)
         host.show(terminal)
+        // Wider than both the terminal and where it's going, on the way there.
         host.holdsWidth = true
+        host.settledWidth = 400
         host.setFrameSize(NSSize(width: 600, height: 300))
         host.needsLayout = true
         host.layoutSubtreeIfNeeded()
@@ -641,10 +661,16 @@ final class SidebarSlideTests: AppTestCase {
         wait(0.3)
 
         let terminal = try XCTUnwrap(workspace.activeTerminal).view
+        // The widths it's given, each time it changes (a move or a new height doesn't count).
         var widths: Set<CGFloat> = []
+        var last = terminal.frame.width
         terminal.postsFrameChangedNotifications = true
         let observer = NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification, object: terminal, queue: nil) { _ in
-            MainActor.assumeIsolated { _ = widths.insert(terminal.frame.width.rounded()) }
+            MainActor.assumeIsolated {
+                guard terminal.frame.width != last else { return }
+                last = terminal.frame.width
+                widths.insert(last.rounded())
+            }
         }
         defer { NotificationCenter.default.removeObserver(observer) }
         func handles() -> Int {
@@ -668,15 +694,16 @@ final class SidebarSlideTests: AppTestCase {
         // Shown, then hidden again halfway: the wait starts over, and the terminal ends as it was.
         widths = []
         let wide = terminal.frame.width
+        last = wide
         workspace.sidebarVisible = true
         XCTAssertFalse(workspace.focusModePossible, "focus mode ends as soon as it's asked back")
         wait(0.3)
         XCTAssertEqual(handles(), 0, "no handle over the content before the sidebar is there")
         workspace.sidebarVisible = false
-        // Past where the first slide would have ended, with most of the second still to go.
-        wait(0.2)
+        // Past where the first slide would have ended, with some of the second still to go.
+        wait(0.35)
         XCTAssertTrue(workspace.sidebarSliding, "the second slide is still going")
-        wait(Theme.sidebarSlideDuration + 0.6)
+        wait(Theme.sidebarSlideDuration + 0.3)
         XCTAssertFalse(workspace.sidebarSliding)
         XCTAssertEqual(terminal.frame.width, wide)
         XCTAssertTrue(widths.isEmpty, "never resized: \(widths.sorted())")

@@ -431,8 +431,10 @@ struct TerminalHost: NSViewRepresentable {
     let session: TerminalSession
     /// Changes when the terminal should take focus again.
     let focusToken: Int
-    /// While the sidebar slides the terminal keeps its width, and is resized once it's done.
+    /// While the sidebar slides the terminal is resized once, not on every frame
+    /// (`FillingHostView.holdsWidth`), to the width its place settles at.
     var holdsWidth = false
+    var settledWidth: CGFloat?
 
     final class Coordinator { var focusToken = -1 }
 
@@ -442,6 +444,7 @@ struct TerminalHost: NSViewRepresentable {
 
     func updateNSView(_ host: FillingHostView, context: Context) {
         let view = session.view
+        host.settledWidth = settledWidth
         host.holdsWidth = holdsWidth
         let changed = host.show(view)
         if changed || context.coordinator.focusToken != focusToken {

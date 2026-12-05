@@ -630,18 +630,28 @@ final class FillingHostView: NSView {
         return true
     }
 
-    /// Keeps the content at the width it has while its height still follows. The terminal does
-    /// this while the sidebar slides: each new width it's given is a new size for whatever runs in
-    /// it (a SIGWINCH and a redraw), so it takes the final one once, when the slide is done. Where
-    /// the host is narrower the content is clipped, and where it's wider the terminal's background
-    /// is the window's, so nothing shows. Content put in meanwhile (another tab, or this host new
-    /// and still without a size) keeps the width it already had too.
+    /// While the sidebar slides, the content isn't given the widths the host passes through. Each
+    /// new width is a new size for whatever runs in the terminal (a SIGWINCH and a redraw), so it's
+    /// given only one: until the host reaches `settledWidth`, the content keeps the wider of its own
+    /// width and that one. Sliding out, it takes the final width at once and the slide uncovers
+    /// it; sliding in, it keeps its width, clipped, until the host gets there; turned back halfway,
+    /// it doesn't change at all. Its height still follows. Content put in meanwhile (another tab,
+    /// or this host new and still without a size) starts from the width it already had.
     var holdsWidth = false {
         didSet { if oldValue && !holdsWidth { needsLayout = true } }
     }
+    /// The width the host settles at, which SwiftUI knows at the start of an animation.
+    var settledWidth: CGFloat? {
+        didSet { if settledWidth != oldValue { needsLayout = true } }
+    }
 
     private func frame(for view: NSView) -> NSRect {
-        let width = holdsWidth && view.frame.width > 0 ? view.frame.width : bounds.width
+        var width = bounds.width
+        // Until the host is there exactly: the last frame lands on it, and the tail of the slide
+        // comes within a hundredth of a point. Should it never match, the slide's end lets go.
+        if holdsWidth, let settledWidth, bounds.width != settledWidth {
+            width = max(view.frame.width > 0 ? view.frame.width : 0, settledWidth)
+        }
         return NSRect(x: bounds.minX, y: bounds.minY, width: width, height: bounds.height)
     }
 
@@ -652,7 +662,7 @@ final class FillingHostView: NSView {
         if content.frame != frame { content.frame = frame }
     }
 
-    /// A click in the strip beside held content, narrower than its place, goes to the content.
+    /// A click in a strip beside held content, narrower than its place, goes to the content.
     override func mouseDown(with event: NSEvent) {
         if let content, content.acceptsFirstResponder {
             window?.makeFirstResponder(content)

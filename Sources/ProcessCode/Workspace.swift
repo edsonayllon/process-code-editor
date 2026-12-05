@@ -81,15 +81,11 @@ final class Workspace: ObservableObject {
             slides += 1
             let id = slides
             sidebarSliding = true
-            // It ends when the animation does, not a fixed time after the toggle: the animation only
-            // starts with the next frame. A toggle halfway starts a new slide, and the old one's end
-            // is ignored.
-            withAnimation(slide, completionCriteria: .removed) { sidebarShown = sidebarVisible } completion: { [weak self] in
-                MainActor.assumeIsolated { self?.endSlide(id) }
-            }
-            // In case the animation never reports back (a window that stops drawing), a little after
-            // it would have ended.
-            DispatchQueue.main.asyncAfter(deadline: .now() + Theme.sidebarSlideDuration + 0.5) { [weak self] in
+            withAnimation(slide) { sidebarShown = sidebarVisible }
+            // It ends a little after the animation, which starts with the next frame. Not in the
+            // animation's completion: a slide that turns another back halfway reports its completion
+            // at once. A toggle halfway starts the wait over, and the old one's end is ignored.
+            DispatchQueue.main.asyncAfter(deadline: .now() + Theme.sidebarSlideDuration + 0.1) { [weak self] in
                 self?.endSlide(id)
             }
         }
