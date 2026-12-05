@@ -36,6 +36,11 @@ struct LaunchOptions {
     var pressReturn = false
     var switchTo: Appearance?
     var shiftReturn = false
+    /// Presses ⌘B in the terminal with the agent's enhanced keyboard on, as Claude Code has it,
+    /// prints whether the sidebar hid, and quits (with `--snapshot`, once the picture is taken),
+    /// with status 1 if it didn't. The window has to be the key window for the press to count,
+    /// which the line says too.
+    var pressSidebarKey = false
     var hit: NSPoint?
     /// Starts the window in full screen and prints which windows the app has on screen then.
     var fullScreen = false
@@ -75,6 +80,7 @@ struct LaunchOptions {
             case "--return": pressReturn = true
             case "--switch-to": switchTo = value().flatMap(Appearance.init(rawValue:))
             case "--shift-return": shiftReturn = true
+            case "--press-sidebar-key": pressSidebarKey = true
             case "--fullscreen": fullScreen = true
             case "--exit-fullscreen": fullScreen = true; exitFullScreen = true
             case "--reveal-bars": revealBars = true
@@ -94,6 +100,9 @@ struct LaunchOptions {
             }
             index += 1
         }
+        // The ⌘B check needs a second and a half: to come to the front, press, and report, all
+        // before a picture's capture ends the run.
+        if pressSidebarKey { delay = max(delay, 2.5) }
     }
 
     /// Applies the window options, then saves the picture and quits if one was asked for.
@@ -165,6 +174,34 @@ struct LaunchOptions {
                         NSApp.postEvent(event, atStart: false)
                     }
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { terminal.send(txt: "second line") }
+                }
+            }
+        }
+        if pressSidebarKey {
+            // Brought to the front 2 s before the picture, pressed once it's had half a second to
+            // get there (activating is asynchronous), and reported half a second before the picture.
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay - 2) {
+                guard let terminal = workspace.activeTerminal?.view else {
+                    print("sidebar key: no terminal")
+                    fflush(stdout)
+                    if self.snapshot == nil { exit(1) }
+                    return
+                }
+                NSApp.activate(ignoringOtherApps: true)
+                window.makeKeyAndOrderFront(nil)
+                window.makeFirstResponder(terminal)
+                terminal.feed(text: "\u{1b}[>1u")
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                    let enhanced = !terminal.keyboardEnhancementFlags.isEmpty
+                    let key = NSApp.keyWindow === window
+                    LaunchOptions.press("b", code: 11, [.command], in: window)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                        terminal.feed(text: "\u{1b}[<u")
+                        let hidden = !workspace.sidebarVisible
+                        print("sidebar key:", "key window:", key, "enhanced keyboard:", enhanced, "sidebar visible:", !hidden)
+                        fflush(stdout)
+                        if self.snapshot == nil { exit(hidden ? 0 : 1) }
+                    }
                 }
             }
         }

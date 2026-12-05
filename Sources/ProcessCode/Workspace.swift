@@ -112,6 +112,9 @@ final class Workspace: ObservableObject {
     @Published var sidebarWidth: CGFloat = 256 { didSet { keepRoomForContent() } }
     /// In full screen the window's buttons and the top bar are in a strip above the content.
     @Published var isFullScreen = false
+    /// How tall the title bar strip is in full screen, which the content starts below: the bar's
+    /// height, as the window sets it up (`WorkspaceWindowController`), until the strip can be measured.
+    @Published var stripHeight = Theme.barHeight
     /// How far in from the window's left edge its close, minimise and zoom buttons end, as AppKit
     /// places them (WorkspaceWindowController.centreSystemButtons). 79 on macOS 27: 19 in, 23 apart.
     @Published var windowButtonsEnd: CGFloat = 79

@@ -717,6 +717,84 @@ final class SidebarSlideTests: AppTestCase {
     }
 }
 
+/// The app's own menu commands go straight to it. Looked for from the focused view up through the
+/// window instead, a command AppKit already knows by that name is answered (or turned down) on the
+/// way. ⌘B was: NSWindow has a toggleSidebar: of its own, for split-view sidebars, and with none
+/// here it turned the menu item off, so the key went to the terminal as a "b".
+final class MenuCommandTests: AppTestCase {
+    @MainActor
+    func testTheAppsMenuCommandsGoStraightToIt() throws {
+        let app = NSApplication.shared
+        let windows = app.windowsMenu
+        let delegate = AppDelegate()
+        let (menu, windowMenu) = delegate.buildMenu()
+        XCTAssertTrue(app.windowsMenu === windows, "building the menu doesn't install any of it")
+        XCTAssertTrue(menu.items.contains { $0.submenu === windowMenu }, "the Window menu it hands back is the menu bar's")
+
+        func items(_ menu: NSMenu) -> [NSMenuItem] { menu.items.flatMap { [$0] + ($0.submenu.map(items) ?? []) } }
+        let own = items(menu).filter { $0.action.map(AppDelegate.handlesItself) ?? false }
+        for command in [#selector(AppDelegate.showOrHideSidebar(_:)), #selector(AppDelegate.toggleTerminalMaximized(_:)),
+                        #selector(AppDelegate.newTerminal(_:))] {
+            XCTAssertTrue(own.contains { $0.action == command }, "\(NSStringFromSelector(command)) is the app's own")
+        }
+        for item in own {
+            XCTAssertTrue(item.target === delegate, "\(item.title) (\(NSStringFromSelector(item.action!))) goes to the app")
+        }
+        // The rest (Copy, Undo, Minimize…) still look from the focused view up, as AppKit's own do.
+        for item in items(menu) where item.action != nil && item.submenu == nil && !own.contains(item) {
+            XCTAssertNil(item.target, "\(item.title) is for whatever has the focus")
+        }
+    }
+
+    /// A ⌘ key reaches the focused view before the menu, and SwiftTerm hands one to the program
+    /// running in the terminal only when told to (`shouldSendCommandKeyToTerminal`). The app never
+    /// does, so ⌘B, ⌘T and the rest stay the app's even with the agent's enhanced keyboard on.
+    @MainActor
+    func testTheTerminalNeverTakesTheAppsCommandKeys() {
+        let session = TerminalSession(directory: FileManager.default.temporaryDirectory, agent: nil)
+        defer { session.terminate() }
+        XCTAssertNil(session.view.shouldSendCommandKeyToTerminal)
+    }
+}
+
+/// In full screen the content starts below the title bar strip, which is in front of the window.
+final class FullScreenLayoutTests: AppTestCase {
+    /// It's placed there from the workspace's own full-screen flag, never from the window's safe
+    /// area: that changes partway into full screen, and when SwiftUI had already laid the window
+    /// out, the content stayed at the top, with the terminal's bar hidden behind the strip.
+    @MainActor
+    func testTheContentStartsBelowTheStripWhateverTheSafeArea() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let remembers = Workspace.remembersState
+        Workspace.remembersState = false
+        defer { Workspace.remembersState = remembers }
+        let workspace = Workspace(root: root, launchAgent: false)
+        defer { workspace.close() }
+        workspace.sidebarVisible = false
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1200, height: 800), styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let host = NSHostingView(rootView: WorkspaceView(workspace: workspace))
+        // As in a window, and as the safe area still is when full screen begins: none.
+        host.safeAreaRegions = []
+        window.contentView = host
+        func barTop() throws -> CGFloat {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+            host.layoutSubtreeIfNeeded()
+            func all(_ v: NSView) -> [NSView] { [v] + v.subviews.flatMap(all) }
+            // The top bar's comes first, in a window; the terminal's bar's is the last.
+            let bar = try XCTUnwrap(all(host).last { $0 is BarHoverView }, "the terminal's bar")
+            let r = bar.convert(bar.bounds, to: nil)
+            return window.frame.height - r.maxY
+        }
+        XCTAssertEqual(try barTop(), Theme.barHeight + 1, accuracy: 0.5, "in a window, below the top bar and its line")
+        workspace.isFullScreen = true
+        XCTAssertEqual(try barTop(), Theme.barHeight, accuracy: 0.5, "in full screen, below the strip, though the safe area says nothing")
+    }
+}
+
 final class LatexTests: AppTestCase {
     func testReadsLatexWorkshopRecipe() throws {
         let settings = """
@@ -962,8 +1040,11 @@ final class TerminalTests: AppTestCase {
         let session = TerminalSession(directory: FileManager.default.temporaryDirectory,
                                       agent: Agent(id: "test", name: "Sleeper", command: "sleep 30", installCommand: "echo installed"))
         defer { session.terminate() }
+        // The agent itself, not a command from the login shell's startup files (brew shellenv,
+        // nvm), which is busy for a moment and then gone, leaving the prompt.
         let deadline = Date().addingTimeInterval(15)
-        while !session.isBusy, Date() < deadline { RunLoop.current.run(until: Date().addingTimeInterval(0.1)) }
+        while session.running != "Sleeper", Date() < deadline { RunLoop.current.run(until: Date().addingTimeInterval(0.1)) }
+        XCTAssertEqual(session.running, "Sleeper")
         XCTAssertTrue(session.isBusy)
         session.agentMissing = true
         session.installAgent()

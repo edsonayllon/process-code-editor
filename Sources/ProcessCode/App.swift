@@ -53,7 +53,8 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         let hosting = NSHostingView(rootView: WorkspaceView(workspace: workspace))
         // The title bar is taller than the top bar since macOS 26, and SwiftUI leaves out what it
         // would draw in the title bar's safe area, the whole top bar. The content runs under the
-        // title bar anyway, so it has no safe area there (full screen puts it back).
+        // title bar anyway, so it has no safe area there, nor in full screen, where WorkspaceView
+        // places it below the strip itself.
         hosting.safeAreaRegions = []
         window.contentView = hosting
         window.center()
@@ -202,8 +203,6 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         padding.fullScreenMinHeight = Theme.barHeight - 40
         window?.addTitlebarAccessoryViewController(padding)
         stripPadding = padding
-        // The content starts below the title bar strip there.
-        (window?.contentView as? NSHostingView<WorkspaceView>)?.safeAreaRegions = .all
     }
 
     func windowDidEnterFullScreen(_ notification: Notification) {
@@ -229,6 +228,8 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         ])
         titleBar = bar
         setSystemButtons(hidden: true)
+        // The content starts below the strip by its height, measured now it's in place.
+        if strip.frame.height > 0 { workspace.stripHeight = strip.frame.height }
     }
 
     /// The top bar has the window's buttons of its own in full screen, always visible, so the
@@ -244,10 +245,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         leaveFullScreen()
     }
 
-    /// Again once the window is back: set only as it starts to leave, the safe area could come
-    /// back with the title bar, and SwiftUI then left the whole top bar out of the window.
     func windowDidExitFullScreen(_ notification: Notification) {
-        (window?.contentView as? NSHostingView<WorkspaceView>)?.safeAreaRegions = []
         changingMode = false
         followLayout()
     }
@@ -276,7 +274,6 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         }
         stripPadding = nil
         window?.toolbarStyle = .unified
-        (window?.contentView as? NSHostingView<WorkspaceView>)?.safeAreaRegions = []
         titleBar?.removeFromSuperview()
         titleBar = nil
         setSystemButtons(hidden: false)
@@ -309,14 +306,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         launchOptions = LaunchOptions(arguments: Array(CommandLine.arguments.dropFirst()))
-        // A window set up for a picture leaves no trace in what the app remembers.
-        Workspace.remembersState = launchOptions.snapshot == nil
+        // A window set up for a picture or a check leaves no trace in what the app remembers.
+        Workspace.remembersState = launchOptions.snapshot == nil && !launchOptions.pressSidebarKey
         Workspace.openWorkspaces = { [weak self] in self?.controllers.map(\.workspace) ?? [] }
         Settings.shared.applyAppearance()
         if let appearance = launchOptions.appearance {
             NSApp.appearance = appearance == .system ? nil : NSAppearance(named: appearance == .dark ? .darkAqua : .aqua)
         }
-        NSApp.mainMenu = buildMenu()
+        let menu = buildMenu()
+        NSApp.mainMenu = menu.main
+        NSApp.windowsMenu = menu.windows
         LeanTerminalView.installShiftReturn()
 
         for folder in launchOptions.folders { open(folder) }
@@ -428,8 +427,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     // MARK: Menu
 
-    private func buildMenu() -> NSMenu {
+    /// Whether a menu command is the app's own, which its item sends straight here rather than
+    /// looking for a handler from the focused view up. On the way, a view or the window with a
+    /// method of the same name (NSWindow has toggleSidebar(_:)) would answer instead, or turn the
+    /// item off.
+    nonisolated static func handlesItself(_ action: Selector) -> Bool {
+        instancesRespond(to: action) && !NSObject.instancesRespond(to: action)
+    }
+
+    /// The menu bar, and its Window menu for `NSApp.windowsMenu`. Nothing is installed here.
+    func buildMenu() -> (main: NSMenu, windows: NSMenu) {
         let main = NSMenu()
+        var windows = NSMenu()
         func menu(_ title: String, _ build: (NSMenu) -> Void) {
             let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
             let menu = NSMenu(title: title)
@@ -440,6 +449,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         @discardableResult
         func add(_ menu: NSMenu, _ title: String, _ action: Selector?, _ key: String = "", _ modifiers: NSEvent.ModifierFlags = .command, tag: Int = 0) -> NSMenuItem {
             let item = menu.addItem(withTitle: title, action: action, keyEquivalent: key)
+            if let action, AppDelegate.handlesItself(action) { item.target = self }
             item.keyEquivalentModifierMask = modifiers
             item.tag = tag
             return item
@@ -489,7 +499,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         menu("View") { m in
             add(m, "Fill Window with Terminal", #selector(toggleTerminalMaximized(_:)), "j")
             add(m, "Show Terminal", #selector(toggleTerminal(_:)), "j", [.command, .shift])
-            add(m, "Show Sidebar", #selector(toggleSidebar(_:)), "b")
+            add(m, "Show Sidebar", #selector(showOrHideSidebar(_:)), "b")
             add(m, "Show Changes", #selector(toggleChanges(_:)), "g", [.command, .control])
             add(m, "Hide Margins", #selector(toggleMargins(_:)), "m", [.command, .shift])
             m.addItem(.separator())
@@ -513,9 +523,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         menu("Window") { m in
             add(m, "Minimize", #selector(NSWindow.performMiniaturize(_:)), "m")
             add(m, "Zoom", #selector(NSWindow.performZoom(_:)))
-            NSApp.windowsMenu = m
+            windows = m
         }
-        return main
+        return (main, windows)
     }
 
     private lazy var recentMenuDelegate = RecentMenuDelegate { [weak self] in self?.recents ?? [] } open: { [weak self] in self?.open($0) }
@@ -529,7 +539,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         case #selector(toggleTerminal(_:)):
             item.title = workspace?.terminalVisible == true ? "Hide Terminal" : "Show Terminal"
             return workspace.map { !$0.documents.isEmpty } ?? false
-        case #selector(toggleSidebar(_:)):
+        case #selector(showOrHideSidebar(_:)):
             item.title = workspace?.sidebarVisible == true ? "Hide Sidebar" : "Show Sidebar"
             return workspace != nil
         case #selector(toggleMargins(_:)):
@@ -610,7 +620,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     @objc func toggleTerminalMaximized(_ sender: Any?) { workspace?.toggleTerminalMaximized() }
     @objc func toggleTerminal(_ sender: Any?) { workspace?.toggleTerminal() }
-    @objc func toggleSidebar(_ sender: Any?) { workspace?.sidebarVisible.toggle() }
+    // Not toggleSidebar(_:), NSWindow's own name for split-view sidebars, though the menu item now
+    // points here directly (buildMenu).
+    @objc func showOrHideSidebar(_ sender: Any?) { workspace?.sidebarVisible.toggle() }
     @objc func toggleMargins(_ sender: Any?) { Settings.shared.margins.toggle() }
 
     @objc func toggleChanges(_ sender: Any?) {
