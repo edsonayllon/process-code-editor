@@ -630,9 +630,20 @@ final class FillingHostView: NSView {
         return true
     }
 
+    /// Keeps the content at the width it has while its height still follows. The terminal does
+    /// this while the sidebar slides: each new width it's given is a new size for whatever runs in
+    /// it (a SIGWINCH and a redraw), so it takes the final one once, when the slide is done. Where
+    /// the host is narrower the content is clipped, and where it's wider the terminal's background
+    /// is the window's, so nothing shows.
+    var holdsWidth = false {
+        didSet { if oldValue && !holdsWidth { needsLayout = true } }
+    }
+
     override func layout() {
         super.layout()
-        if let content, content.frame != bounds { content.frame = bounds }
+        guard let content else { return }
+        let frame = NSRect(x: bounds.minX, y: bounds.minY, width: holdsWidth ? content.frame.width : bounds.width, height: bounds.height)
+        if content.frame != frame { content.frame = frame }
     }
 }
 

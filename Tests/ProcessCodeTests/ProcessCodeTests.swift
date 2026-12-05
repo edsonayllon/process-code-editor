@@ -546,6 +546,102 @@ final class TopBarTests: AppTestCase {
     }
 }
 
+/// The sidebar slides in and out. What can't follow it frame by frame waits for it to arrive.
+final class SidebarSlideTests: AppTestCase {
+    func testNothingSlidesUnderReduceMotion() {
+        XCTAssertNil(Theme.sidebarSlide(reduceMotion: true))
+        XCTAssertNotNil(Theme.sidebarSlide(reduceMotion: false))
+    }
+
+    /// A host holding its content's width still gives it the height, and gives it the width once it lets go.
+    @MainActor
+    func testAHostHoldingItsContentsWidthLetsGoOnce() {
+        let host = FillingHostView(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
+        let content = NSView()
+        host.show(content)
+        host.holdsWidth = true
+        host.setFrameSize(NSSize(width: 600, height: 200))
+        host.needsLayout = true
+        host.layoutSubtreeIfNeeded()
+        XCTAssertEqual(content.frame, NSRect(x: 0, y: 0, width: 400, height: 200), "the width is held, the height follows")
+        host.holdsWidth = false
+        host.layoutSubtreeIfNeeded()
+        XCTAssertEqual(content.frame, host.bounds, "let go, it fills the host")
+    }
+
+    /// In a window on screen, the terminal beside the sliding sidebar is resized once rather than on
+    /// every frame: each new size is a SIGWINCH and a redraw for whatever runs in it. The resize
+    /// handle and focus mode wait for the sidebar to arrive.
+    @MainActor
+    func testTheTerminalIsResizedOnceAsTheSidebarSlides() throws {
+        try XCTSkipIf(Theme.sidebarSlide() == nil, "Reduce Motion is on, so nothing slides")
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let remembers = Workspace.remembersState
+        Workspace.remembersState = false
+        defer { Workspace.remembersState = remembers }
+        // Without margins the terminal's width is the content's, so the slide would change it.
+        let margins = Settings.shared.margins
+        Settings.shared.margins = false
+        defer { Settings.shared.margins = margins }
+        let workspace = Workspace(root: root, launchAgent: false)
+        let controller = WorkspaceWindowController(workspace: workspace)
+        let window = try XCTUnwrap(controller.window)
+        defer { window.close() }
+        window.orderFront(nil)
+        func wait(_ seconds: TimeInterval) { RunLoop.main.run(until: Date().addingTimeInterval(seconds)) }
+        wait(0.3)
+
+        let terminal = try XCTUnwrap(workspace.activeTerminal).view
+        var widths: Set<CGFloat> = []
+        terminal.postsFrameChangedNotifications = true
+        let observer = NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification, object: terminal, queue: nil) { _ in
+            MainActor.assumeIsolated { _ = widths.insert(terminal.frame.width.rounded()) }
+        }
+        defer { NotificationCenter.default.removeObserver(observer) }
+        func handles() -> Int {
+            func all(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(all) }
+            return all(window.contentView!).compactMap { $0 as? SplitHandle.HandleView }.filter { $0.axis == .vertical }.count
+        }
+        let before = terminal.frame.width
+        XCTAssertEqual(handles(), 1)
+
+        workspace.sidebarVisible = false
+        XCTAssertTrue(workspace.sidebarSliding)
+        XCTAssertFalse(workspace.focusModePossible, "the bars stay while it slides out")
+        wait(Theme.sidebarSlideDuration + 0.3)
+        XCTAssertFalse(workspace.sidebarSliding)
+        XCTAssertTrue(workspace.focusModePossible, "and fade once it's out")
+        XCTAssertEqual(widths.count, 1, "resized once, not on every frame: \(widths.sorted())")
+        XCTAssertGreaterThan(terminal.frame.width, before)
+        XCTAssertEqual(terminal.frame.width, try XCTUnwrap(terminal.superview).bounds.width, "it fills its place")
+        XCTAssertEqual(handles(), 0)
+
+        // Shown, then hidden again halfway: the wait starts over, and the terminal ends as it was.
+        widths = []
+        let wide = terminal.frame.width
+        workspace.sidebarVisible = true
+        XCTAssertFalse(workspace.focusModePossible, "focus mode ends as soon as it's asked back")
+        wait(0.2)
+        XCTAssertEqual(handles(), 0, "no handle over the content before the sidebar is there")
+        workspace.sidebarVisible = false
+        wait(Theme.sidebarSlideDuration - 0.1)
+        XCTAssertTrue(workspace.sidebarSliding, "the second slide is still going")
+        wait(0.4)
+        XCTAssertFalse(workspace.sidebarSliding)
+        XCTAssertEqual(terminal.frame.width, wide)
+        XCTAssertTrue(widths.isEmpty, "never resized: \(widths.sorted())")
+
+        // In again, all the way: one resize, and the handle once it's there.
+        workspace.sidebarVisible = true
+        wait(Theme.sidebarSlideDuration + 0.3)
+        XCTAssertEqual(terminal.frame.width, before)
+        XCTAssertEqual(terminal.frame.width, try XCTUnwrap(terminal.superview).bounds.width)
+        XCTAssertEqual(handles(), 1)
+    }
+}
+
 final class LatexTests: AppTestCase {
     func testReadsLatexWorkshopRecipe() throws {
         let settings = """

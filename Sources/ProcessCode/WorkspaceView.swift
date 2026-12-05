@@ -34,8 +34,9 @@ struct WorkspaceView: View {
             }
             // The handle for the sidebar's line is laid over everything, so the sidebar and editor on
             // each side of it can't take the pointer.
+            // It's put there once the sidebar has slid in, not ahead of it over the content.
             .overlay(alignment: .leading) {
-                if workspace.sidebarVisible {
+                if workspace.sidebarArrived {
                     SplitHandle(axis: .vertical) { phase in
                         switch phase {
                         case .began: dragStartWidth = workspace.sidebarWidth
@@ -137,9 +138,11 @@ struct TopBar: View {
                     .help("Show Sidebar (⌘B)")
                     // It's put straight in its place by the window's buttons, where the sidebar's
                     // own button passes on its way out: it comes in once that one has gone by, and
-                    // gives way at once to the one sliding back in.
-                    .transition(.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.2).delay(0.16)),
-                                            removal: .opacity.animation(.easeOut(duration: 0.08))))
+                    // gives way at once to the one sliding back in. With nothing sliding (Reduce
+                    // Motion) it's there at once too.
+                    .transition(Theme.sidebarSlide() == nil ? .identity
+                                : .asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.2).delay(0.16)),
+                                              removal: .opacity.animation(.easeOut(duration: 0.08))))
             }
             // The folder's name stays at the start of the bar, ahead of any open files, so it's
             // always clear which folder the window is.
@@ -943,7 +946,7 @@ private struct TerminalPanel: View {
                 AgentMissingBar(session: session)
                 // Under the editor the text starts where the code does; alone, the column is centred.
                 ReadableColumn(leading: underEditor ? settings.codeLeading : 12, centred: !underEditor, onMarginClick: session.focus) {
-                    TerminalHost(session: session, focusToken: workspace.terminalFocusToken)
+                    TerminalHost(session: session, focusToken: workspace.terminalFocusToken, holdsWidth: workspace.sidebarSliding)
                 }
                 // Room between the tabs' track and the first line of text.
                 .padding(.top, 6)
