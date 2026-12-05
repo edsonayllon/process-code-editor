@@ -535,10 +535,12 @@ final class TopBarTests: AppTestCase {
         workspace.sidebarWidth = 300
         workspace.sidebarVisible = false
         XCTAssertEqual(window.minSize.width, Workspace.minWindowSize.width)
+        XCTAssertFalse(workspace.sidebarShown, "the layout follows, to slide the sidebar out")
         // Narrowed while the sidebar is hidden, the window isn't widened when it's shown again:
         // the sidebar gives way instead.
         window.setFrame(NSRect(x: 0, y: 0, width: Workspace.minWindowSize.width, height: 600), display: false)
         workspace.sidebarVisible = true
+        XCTAssertTrue(workspace.sidebarShown)
         XCTAssertLessThanOrEqual(workspace.sidebarWidth, window.frame.width - Theme.minContentWidth, "the content keeps its least width")
         XCTAssertLessThanOrEqual(window.minSize.width, window.frame.width)
     }

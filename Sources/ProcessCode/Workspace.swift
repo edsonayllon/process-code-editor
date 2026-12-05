@@ -1,5 +1,6 @@
 import AppKit
 import Combine
+import SwiftUI
 
 /// One visible line of the file tree.
 struct TreeRow: Identifiable, Equatable {
@@ -70,8 +71,16 @@ final class Workspace: ObservableObject {
             // Shown again in a window narrowed while it was hidden, it gives way to the content.
             if sidebarVisible { fitSidebar() }
             keepRoomForContent()
+            // With no window on screen (a test) there's nothing to watch it slide.
+            guard sidebarShown != sidebarVisible else { return }
+            withAnimation(window?.isVisible == true ? Theme.sidebarSlide : nil) { sidebarShown = sidebarVisible }
         }
     }
+    /// Where the window's layout has the sidebar: follows `sidebarVisible` in an animated step of
+    /// its own, so whatever shows or hides it (⌘B, its buttons, the menus), the sidebar slides in
+    /// or out and everything placed by it moves with it. Here rather than in the view because the
+    /// top bar in full screen is in a hosting view of its own.
+    @Published private(set) var sidebarShown = true
     @Published var sidebarWidth: CGFloat = 256 { didSet { keepRoomForContent() } }
     /// In full screen the window's buttons and the top bar are in a strip above the content.
     @Published var isFullScreen = false

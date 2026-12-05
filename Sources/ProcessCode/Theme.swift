@@ -109,6 +109,11 @@ enum Theme {
         fullScreen ? filterTop(fullScreen: true) + (barControlHeight - terminalBarHeight) / 2 : 0
     }
     static let rowHeight: CGFloat = 28
+    /// The sidebar sliding in or out, on Cleared's curve for its sidebar (its `Motion.strip`): quick
+    /// to start, long to settle. None under Reduce Motion.
+    static var sidebarSlide: Animation? {
+        NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? nil : .timingCurve(0.32, 0.72, 0, 1, duration: 0.42)
+    }
     /// The least width of the content beside the sidebar: what the top bar needs at its fullest (a
     /// LaTeX file whose build failed), with the folder's name and the agent's button at their
     /// smallest (TopBarTests). The sidebar can't be dragged, nor the window narrowed, past it.
