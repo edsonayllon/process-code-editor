@@ -36,8 +36,9 @@ struct LaunchOptions {
     var pressReturn = false
     var switchTo: Appearance?
     var shiftReturn = false
-    /// Presses ⌘B in the terminal with the agent's enhanced keyboard on, as Claude Code has it, and
-    /// prints whether the sidebar hid.
+    /// Presses ⌘B in the terminal with the agent's enhanced keyboard on, as Claude Code has it,
+    /// prints whether the sidebar hid, and quits (with `--snapshot`, once the picture is taken). The
+    /// window has to be the key window for the press to count, which the line says too.
     var pressSidebarKey = false
     var hit: NSPoint?
     /// Starts the window in full screen and prints which windows the app has on screen then.
@@ -173,19 +174,26 @@ struct LaunchOptions {
             }
         }
         if pressSidebarKey {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
-                guard let terminal = workspace.activeTerminal?.view else { return }
+            // Pressed a second and a half before the picture, and reported half a second before it.
+            DispatchQueue.main.asyncAfter(deadline: .now() + max(delay - 1.5, 1)) {
+                guard let terminal = workspace.activeTerminal?.view else {
+                    print("sidebar key: no terminal")
+                    fflush(stdout)
+                    if self.snapshot == nil { exit(1) }
+                    return
+                }
                 NSApp.activate(ignoringOtherApps: true)
                 window.makeKeyAndOrderFront(nil)
                 window.makeFirstResponder(terminal)
                 terminal.feed(text: "\u{1b}[>1u")
-                let before = String(decoding: terminal.getBufferAsData(), as: UTF8.self)
+                let enhanced = !terminal.keyboardEnhancementFlags.isEmpty
+                let key = NSApp.keyWindow === window
                 LaunchOptions.press("b", code: 11, [.command], in: window)
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
-                    let after = String(decoding: terminal.getBufferAsData(), as: UTF8.self)
-                    print("sidebar key:", "key window:", NSApp.keyWindow === window, "enhanced keyboard:", !terminal.keyboardEnhancementFlags.isEmpty,
-                          "sidebar visible:", workspace.sidebarVisible, "terminal changed:", before != after)
+                    terminal.feed(text: "\u{1b}[<u")
+                    print("sidebar key:", "key window:", key, "enhanced keyboard:", enhanced, "sidebar visible:", workspace.sidebarVisible)
                     fflush(stdout)
+                    if self.snapshot == nil { exit(0) }
                 }
             }
         }
