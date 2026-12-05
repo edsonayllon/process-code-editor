@@ -624,15 +624,41 @@ final class FillingHostView: NSView {
         guard view.superview !== self else { return false }
         subviews.forEach { $0.removeFromSuperview() }
         view.autoresizingMask = []
-        view.frame = bounds
+        view.frame = frame(for: view)
         addSubview(view)
         content = view
         return true
     }
 
+    /// Keeps the content at the width it has while its height still follows. The terminal does
+    /// this while the sidebar slides: each new width it's given is a new size for whatever runs in
+    /// it (a SIGWINCH and a redraw), so it takes the final one once, when the slide is done. Where
+    /// the host is narrower the content is clipped, and where it's wider the terminal's background
+    /// is the window's, so nothing shows. Content put in meanwhile (another tab, or this host new
+    /// and still without a size) keeps the width it already had too.
+    var holdsWidth = false {
+        didSet { if oldValue && !holdsWidth { needsLayout = true } }
+    }
+
+    private func frame(for view: NSView) -> NSRect {
+        let width = holdsWidth && view.frame.width > 0 ? view.frame.width : bounds.width
+        return NSRect(x: bounds.minX, y: bounds.minY, width: width, height: bounds.height)
+    }
+
     override func layout() {
         super.layout()
-        if let content, content.frame != bounds { content.frame = bounds }
+        guard let content else { return }
+        let frame = frame(for: content)
+        if content.frame != frame { content.frame = frame }
+    }
+
+    /// A click in the strip beside held content, narrower than its place, goes to the content.
+    override func mouseDown(with event: NSEvent) {
+        if let content, content.acceptsFirstResponder {
+            window?.makeFirstResponder(content)
+        } else {
+            super.mouseDown(with: event)
+        }
     }
 }
 

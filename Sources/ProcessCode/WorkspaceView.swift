@@ -13,10 +13,15 @@ struct WorkspaceView: View {
     var body: some View {
         GeometryReader { window in
             HStack(spacing: 0) {
-                if workspace.sidebarVisible {
-                    SidebarView(workspace: workspace)
-                        .frame(width: workspace.sidebarWidth)
-                    Divider1(axis: .vertical)
+                // It slides out whole, at its full width, rather than being squeezed, and the
+                // content beside it follows its edge (Workspace.sidebarShown).
+                if workspace.sidebarShown {
+                    HStack(spacing: 0) {
+                        SidebarView(workspace: workspace)
+                            .frame(width: workspace.sidebarWidth)
+                        Divider1(axis: .vertical)
+                    }
+                    .transition(.move(edge: .leading))
                 }
                 VStack(spacing: 0) {
                     // In full screen the top bar is in the window's title bar strip instead.
@@ -29,8 +34,9 @@ struct WorkspaceView: View {
             }
             // The handle for the sidebar's line is laid over everything, so the sidebar and editor on
             // each side of it can't take the pointer.
+            // It's put there once the sidebar has slid in, not ahead of it over the content.
             .overlay(alignment: .leading) {
-                if workspace.sidebarVisible {
+                if workspace.sidebarArrived {
                     SplitHandle(axis: .vertical) { phase in
                         switch phase {
                         case .began: dragStartWidth = workspace.sidebarWidth
@@ -116,20 +122,27 @@ struct TopBar: View {
                 HStack(spacing: 8) {
                     WindowButtons(workspace: workspace)
                         .frame(width: WindowButtons.width, height: 16)
-                    if workspace.sidebarVisible { Spacer(minLength: 0) }
+                    if workspace.sidebarShown { Spacer(minLength: 0) }
                     Button { workspace.sidebarVisible.toggle() } label: { Image(systemName: "sidebar.left") }
                         .buttonStyle(IconButtonStyle(glass: true))
                         .help(workspace.sidebarVisible ? "Hide Sidebar (⌘B)" : "Show Sidebar (⌘B)")
                 }
-                .frame(width: workspace.sidebarVisible ? workspace.sidebarWidth - 12 - 19 : nil)
-                .padding(.trailing, workspace.sidebarVisible ? 17 : 0)
-            } else if !workspace.sidebarVisible {
+                .frame(width: workspace.sidebarShown ? workspace.sidebarWidth - 12 - 19 : nil)
+                .padding(.trailing, workspace.sidebarShown ? 17 : 0)
+            } else if !workspace.sidebarShown {
                 // Room for the window's buttons, which the sidebar otherwise holds, measured where
                 // AppKit put them, so the sidebar's button follows them at the bar's spacing.
                 Color.clear.frame(width: max(0, workspace.windowButtonsEnd - 12))
                 Button { workspace.sidebarVisible = true } label: { Image(systemName: "sidebar.left") }
                     .buttonStyle(IconButtonStyle(glass: true))
                     .help("Show Sidebar (⌘B)")
+                    // It's put straight in its place by the window's buttons, where the sidebar's
+                    // own button passes on its way out: it comes in once that one has gone by, and
+                    // gives way at once to the one sliding back in. With nothing sliding (Reduce
+                    // Motion, or a window not on screen) it's there at once too.
+                    .transition(!workspace.sidebarSliding ? .identity
+                                : .asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.2).delay(0.16)),
+                                              removal: .opacity.animation(.easeOut(duration: 0.08))))
             }
             // The folder's name stays at the start of the bar, ahead of any open files, so it's
             // always clear which folder the window is.
@@ -183,8 +196,11 @@ struct TopBar: View {
         // The sidebar's edge runs on up through the strip, so its button sits in the sidebar's
         // column rather than floating over the bar.
         .overlay(alignment: .leading) {
-            if inTitleBar && workspace.sidebarVisible {
-                Theme.border.frame(width: 1).offset(x: workspace.sidebarWidth)
+            // It rides out with the sidebar to the screen's edge, fading as it goes.
+            if inTitleBar {
+                Theme.border.frame(width: 1)
+                    .offset(x: workspace.sidebarShown ? workspace.sidebarWidth : 0)
+                    .opacity(workspace.sidebarShown ? 1 : 0)
             }
         }
         .fadesInFocusMode(workspace)
@@ -202,11 +218,9 @@ struct TopBar: View {
         .background {
             if inTitleBar {
                 Theme.background.allowsHitTesting(false)
-                if workspace.sidebarVisible {
-                    Theme.sidebar.frame(width: workspace.sidebarWidth)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .allowsHitTesting(false)
-                }
+                Theme.sidebar.frame(width: workspace.sidebarShown ? workspace.sidebarWidth : 0)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .allowsHitTesting(false)
             }
         }
     }
@@ -932,7 +946,7 @@ private struct TerminalPanel: View {
                 AgentMissingBar(session: session)
                 // Under the editor the text starts where the code does; alone, the column is centred.
                 ReadableColumn(leading: underEditor ? settings.codeLeading : 12, centred: !underEditor, onMarginClick: session.focus) {
-                    TerminalHost(session: session, focusToken: workspace.terminalFocusToken)
+                    TerminalHost(session: session, focusToken: workspace.terminalFocusToken, holdsWidth: workspace.sidebarSliding)
                 }
                 // Room between the tabs' track and the first line of text.
                 .padding(.top, 6)

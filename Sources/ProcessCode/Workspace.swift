@@ -1,5 +1,6 @@
 import AppKit
 import Combine
+import SwiftUI
 
 /// One visible line of the file tree.
 struct TreeRow: Identifiable, Equatable {
@@ -70,8 +71,48 @@ final class Workspace: ObservableObject {
             // Shown again in a window narrowed while it was hidden, it gives way to the content.
             if sidebarVisible { fitSidebar() }
             keepRoomForContent()
+            // Set again to what it already was (Go to File showing a sidebar that's shown).
+            guard sidebarShown != sidebarVisible else { return }
+            // With no window on screen (a test), or under Reduce Motion, it switches at once.
+            guard window?.isVisible == true, let slide = Theme.sidebarSlide() else {
+                withAnimation(nil) { sidebarShown = sidebarVisible }
+                return
+            }
+            slides += 1
+            let id = slides
+            sidebarSliding = true
+            // It ends when the animation does, not a fixed time after the toggle: the animation only
+            // starts with the next frame. A toggle halfway starts a new slide, and the old one's end
+            // is ignored.
+            withAnimation(slide, completionCriteria: .removed) { sidebarShown = sidebarVisible } completion: { [weak self] in
+                MainActor.assumeIsolated { self?.endSlide(id) }
+            }
+            // In case the animation never reports back (a window that stops drawing), a little after
+            // it would have ended.
+            DispatchQueue.main.asyncAfter(deadline: .now() + Theme.sidebarSlideDuration + 0.5) { [weak self] in
+                self?.endSlide(id)
+            }
         }
     }
+    // Three views of the sidebar, each for its own readers:
+    // - `sidebarVisible`: what was asked for. The menus, buttons and help read it, and the window's
+    //   least width follows it.
+    // - `sidebarShown`: where the layout has the sidebar. It follows `sidebarVisible` in an animated
+    //   step of its own, so whatever shows or hides it (⌘B, its buttons, the menus), the sidebar
+    //   slides and everything placed by it moves with it. It's here rather than in the view because
+    //   the top bar in full screen is in a hosting view of its own.
+    // - `sidebarSliding`: what can't move with it frame by frame waits until it has arrived.
+    @Published private(set) var sidebarShown = true
+    /// The sidebar is on its way in or out. Meanwhile the terminal keeps its width, so what runs in it
+    /// is resized once rather than sent a new size on every frame, and the sidebar's resize handle
+    /// and focus mode wait for it to arrive.
+    @Published private(set) var sidebarSliding = false
+    private var slides = 0
+    private func endSlide(_ id: Int) {
+        if slides == id { sidebarSliding = false }
+    }
+    /// The sidebar has slid all the way in, where its resize handle goes.
+    var sidebarArrived: Bool { sidebarShown && !sidebarSliding }
     @Published var sidebarWidth: CGFloat = 256 { didSet { keepRoomForContent() } }
     /// In full screen the window's buttons and the top bar are in a strip above the content.
     @Published var isFullScreen = false
@@ -164,7 +205,8 @@ final class Workspace: ObservableObject {
     }
 
     /// The terminal is alone, where the spotlight button does something.
-    var focusModePossible: Bool { Workspace.focusMode(sidebarVisible: sidebarVisible, editorShown: editorShown) }
+    /// It starts once the sidebar has slid out, and ends as soon as it's asked back.
+    var focusModePossible: Bool { Workspace.focusMode(sidebarVisible: sidebarVisible || sidebarSliding, editorShown: editorShown) }
     var inFocusMode: Bool { focusModePossible && Settings.shared.spotlight }
     /// The pointer is on one of the bars (or was a moment ago), which shows them in focus mode.
     @Published var barsRevealed = false
