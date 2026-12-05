@@ -36,6 +36,9 @@ struct LaunchOptions {
     var pressReturn = false
     var switchTo: Appearance?
     var shiftReturn = false
+    /// Presses ⌘B in the terminal with the agent's enhanced keyboard on, as Claude Code has it, and
+    /// prints whether the sidebar hid.
+    var pressSidebarKey = false
     var hit: NSPoint?
     /// Starts the window in full screen and prints which windows the app has on screen then.
     var fullScreen = false
@@ -75,6 +78,7 @@ struct LaunchOptions {
             case "--return": pressReturn = true
             case "--switch-to": switchTo = value().flatMap(Appearance.init(rawValue:))
             case "--shift-return": shiftReturn = true
+            case "--press-sidebar-key": pressSidebarKey = true
             case "--fullscreen": fullScreen = true
             case "--exit-fullscreen": fullScreen = true; exitFullScreen = true
             case "--reveal-bars": revealBars = true
@@ -165,6 +169,23 @@ struct LaunchOptions {
                         NSApp.postEvent(event, atStart: false)
                     }
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { terminal.send(txt: "second line") }
+                }
+            }
+        }
+        if pressSidebarKey {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                guard let terminal = workspace.activeTerminal?.view else { return }
+                NSApp.activate(ignoringOtherApps: true)
+                window.makeKeyAndOrderFront(nil)
+                window.makeFirstResponder(terminal)
+                terminal.feed(text: "\u{1b}[>1u")
+                let before = String(decoding: terminal.getBufferAsData(), as: UTF8.self)
+                LaunchOptions.press("b", code: 11, [.command], in: window)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                    let after = String(decoding: terminal.getBufferAsData(), as: UTF8.self)
+                    print("sidebar key:", "key window:", NSApp.keyWindow === window, "enhanced keyboard:", !terminal.keyboardEnhancementFlags.isEmpty,
+                          "sidebar visible:", workspace.sidebarVisible, "terminal changed:", before != after)
+                    fflush(stdout)
                 }
             }
         }

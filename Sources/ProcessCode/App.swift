@@ -428,7 +428,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     // MARK: Menu
 
-    private func buildMenu() -> NSMenu {
+    func buildMenu() -> NSMenu {
         let main = NSMenu()
         func menu(_ title: String, _ build: (NSMenu) -> Void) {
             let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
@@ -489,7 +489,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         menu("View") { m in
             add(m, "Fill Window with Terminal", #selector(toggleTerminalMaximized(_:)), "j")
             add(m, "Show Terminal", #selector(toggleTerminal(_:)), "j", [.command, .shift])
-            add(m, "Show Sidebar", #selector(toggleSidebar(_:)), "b")
+            add(m, "Show Sidebar", #selector(showOrHideSidebar(_:)), "b")
             add(m, "Show Changes", #selector(toggleChanges(_:)), "g", [.command, .control])
             add(m, "Hide Margins", #selector(toggleMargins(_:)), "m", [.command, .shift])
             m.addItem(.separator())
@@ -529,7 +529,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         case #selector(toggleTerminal(_:)):
             item.title = workspace?.terminalVisible == true ? "Hide Terminal" : "Show Terminal"
             return workspace.map { !$0.documents.isEmpty } ?? false
-        case #selector(toggleSidebar(_:)):
+        case #selector(showOrHideSidebar(_:)):
             item.title = workspace?.sidebarVisible == true ? "Hide Sidebar" : "Show Sidebar"
             return workspace != nil
         case #selector(toggleMargins(_:)):
@@ -610,7 +610,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     @objc func toggleTerminalMaximized(_ sender: Any?) { workspace?.toggleTerminalMaximized() }
     @objc func toggleTerminal(_ sender: Any?) { workspace?.toggleTerminal() }
-    @objc func toggleSidebar(_ sender: Any?) { workspace?.sidebarVisible.toggle() }
+    // Not toggleSidebar(_:): NSWindow has one of its own, for split-view sidebars, and with none here
+    // it turns the menu item off before the command gets this far, so ⌘B went to the terminal as a "b".
+    @objc func showOrHideSidebar(_ sender: Any?) { workspace?.sidebarVisible.toggle() }
     @objc func toggleMargins(_ sender: Any?) { Settings.shared.margins.toggle() }
 
     @objc func toggleChanges(_ sender: Any?) {

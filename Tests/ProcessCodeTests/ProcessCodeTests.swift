@@ -717,6 +717,44 @@ final class SidebarSlideTests: AppTestCase {
     }
 }
 
+/// The app's own menu commands reach the app. A command is looked for from the focused view up
+/// through the window, so one AppKit already knows by that name is answered (or turned down) by
+/// the window first. ⌘B was: NSWindow has a toggleSidebar: of its own, for split-view sidebars,
+/// and with none here it turned the menu item off, so the key went to the terminal as a "b".
+final class MenuCommandTests: AppTestCase {
+    @MainActor
+    func testTheAppsMenuCommandsArentTakenOnTheWay() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let remembers = Workspace.remembersState
+        Workspace.remembersState = false
+        defer { Workspace.remembersState = remembers }
+        let workspace = Workspace(root: root, launchAgent: false)
+        let controller = WorkspaceWindowController(workspace: workspace)
+        let window = try XCTUnwrap(controller.window)
+        defer { window.close() }
+        window.orderFront(nil)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        window.makeFirstResponder(try XCTUnwrap(workspace.activeTerminal).view)
+
+        func items(_ menu: NSMenu) -> [NSMenuItem] { menu.items.flatMap { [$0] + ($0.submenu.map(items) ?? []) } }
+        // The commands the app answers itself, not ones it inherits.
+        let own = items(AppDelegate().buildMenu()).compactMap(\.action).filter { class_getInstanceMethod(AppDelegate.self, $0) != nil
+            && class_getInstanceMethod(NSObject.self, $0) == nil }
+        XCTAssertTrue(own.contains(#selector(AppDelegate.showOrHideSidebar(_:))), "⌘B's command is among them")
+        // Undo and redo in the window are for files, which it hands to the same history (windowWillReturnUndoManager).
+        let throughTheWindow: Set<String> = ["undo:", "redo:"]
+        var responder: NSResponder? = window.firstResponder
+        while let next = responder {
+            for action in own where next.responds(to: action) && !throughTheWindow.contains(NSStringFromSelector(action)) {
+                XCTFail("\(type(of: next)) answers \(NSStringFromSelector(action)) before the app does")
+            }
+            responder = next.nextResponder
+        }
+    }
+}
+
 final class LatexTests: AppTestCase {
     func testReadsLatexWorkshopRecipe() throws {
         let settings = """
