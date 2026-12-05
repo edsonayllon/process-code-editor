@@ -316,7 +316,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         if let appearance = launchOptions.appearance {
             NSApp.appearance = appearance == .system ? nil : NSAppearance(named: appearance == .dark ? .darkAqua : .aqua)
         }
-        NSApp.mainMenu = buildMenu()
+        let menu = buildMenu()
+        NSApp.mainMenu = menu
+        NSApp.windowsMenu = menu.item(withTitle: "Window")?.submenu
         LeanTerminalView.installShiftReturn()
 
         for folder in launchOptions.folders { open(folder) }
@@ -440,6 +442,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         @discardableResult
         func add(_ menu: NSMenu, _ title: String, _ action: Selector?, _ key: String = "", _ modifiers: NSEvent.ModifierFlags = .command, tag: Int = 0) -> NSMenuItem {
             let item = menu.addItem(withTitle: title, action: action, keyEquivalent: key)
+            // The app's own commands go straight to it rather than looking for a handler from the
+            // focused view up. On the way, a view or the window with a method of the same name
+            // (NSWindow has toggleSidebar(_:)) would answer instead, or turn the item off.
+            if let action, AppDelegate.instancesRespond(to: action), !NSObject.instancesRespond(to: action) { item.target = self }
             item.keyEquivalentModifierMask = modifiers
             item.tag = tag
             return item
@@ -513,7 +519,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         menu("Window") { m in
             add(m, "Minimize", #selector(NSWindow.performMiniaturize(_:)), "m")
             add(m, "Zoom", #selector(NSWindow.performZoom(_:)))
-            NSApp.windowsMenu = m
         }
         return main
     }
@@ -610,8 +615,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     @objc func toggleTerminalMaximized(_ sender: Any?) { workspace?.toggleTerminalMaximized() }
     @objc func toggleTerminal(_ sender: Any?) { workspace?.toggleTerminal() }
-    // Not toggleSidebar(_:): NSWindow has one of its own, for split-view sidebars, and with none here
-    // it turns the menu item off before the command gets this far, so ⌘B went to the terminal as a "b".
+    // Not toggleSidebar(_:), NSWindow's own name for split-view sidebars, though the menu item now
+    // points here directly (buildMenu).
     @objc func showOrHideSidebar(_ sender: Any?) { workspace?.sidebarVisible.toggle() }
     @objc func toggleMargins(_ sender: Any?) { Settings.shared.margins.toggle() }
 
