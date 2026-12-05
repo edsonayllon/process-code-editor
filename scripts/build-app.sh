@@ -86,8 +86,11 @@ fi
 
 APP_NAME="Process Code"
 BUNDLE_ID="com.processcode.app"
-# The version is the one being released (scripts/release.sh passes it), or else the last release's tag.
-VERSION="${VERSION:-$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null | sed 's/^v//')}"
+# The version is the one being released (scripts/release.sh passes it), or else the last release's tag:
+# the highest v* tag in the repository. Not `git describe`, which finds only tags reachable from this
+# commit, and a release's tag is on `release`, which `main` never merges back, so a build from `main`
+# was named after an old release. Only the name changes: a local build never looks for updates.
+VERSION="${VERSION:-$(git tag --list 'v*' --sort=-v:refname 2>/dev/null | head -n 1 | sed 's/^v//')}"
 VERSION="${VERSION:-1.0.0}"
 APP="build/$APP_NAME.app"
 
