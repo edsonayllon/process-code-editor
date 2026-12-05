@@ -86,11 +86,23 @@ fi
 
 APP_NAME="Process Code"
 BUNDLE_ID="com.processcode.app"
-# The version is the one being released (scripts/release.sh passes it), or else the last release's tag:
-# the highest v* tag in the repository. Not `git describe`, which finds only tags reachable from this
-# commit, and a release's tag is on `release`, which `main` never merges back, so a build from `main`
-# was named after an old release. Only the name changes: a local build never looks for updates.
-VERSION="${VERSION:-$(git tag --list 'v*' --sort=-v:refname 2>/dev/null | head -n 1 | sed 's/^v//')}"
+# The version is the one being released (scripts/release.sh passes it), or else that of the newest
+# release this commit is in. A release's tag is on `release`, on the merge that brought `main` in,
+# and `main` never merges `release` back, so `git describe` from `main` finds only an old tag: the
+# release counts if its tagged commit or the `main` commit it merged (its second parent) is in this
+# one. Prereleases rank below their release (versionsort.suffix). Only the name changes: a local
+# build never looks for updates.
+last_release() {
+  local tags tag
+  tags="$(git -c versionsort.suffix=- tag --list 'v*' --sort=-v:refname 2>/dev/null)" || return 0
+  for tag in $tags; do
+    if git merge-base --is-ancestor "$tag" HEAD 2>/dev/null || git merge-base --is-ancestor "$tag^2" HEAD 2>/dev/null; then
+      echo "${tag#v}"
+      return 0
+    fi
+  done
+}
+VERSION="${VERSION:-$(last_release)}"
 VERSION="${VERSION:-1.0.0}"
 APP="build/$APP_NAME.app"
 
