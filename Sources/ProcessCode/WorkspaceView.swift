@@ -53,10 +53,10 @@ struct WorkspaceView: View {
         .overlay(alignment: .top) { if workspace.isFullScreen { Divider1(axis: .horizontal).fadesInFocusMode(workspace) } }
         // The content runs under the title bar, except in full screen, where the title bar is a
         // strip of its own in front of the window, holding the top bar, and the content starts
-        // below it. That's the strip's own height (WorkspaceWindowController sets it), not the
-        // window's safe area, which changes partway into full screen: when SwiftUI had laid the
-        // window out first, the content stayed at the top and the terminal's bar was behind the strip.
-        .padding(.top, workspace.isFullScreen ? Theme.barHeight : 0)
+        // below it. That's the strip's own height (Workspace.stripHeight), not the window's safe
+        // area, which changes partway into full screen: when SwiftUI had laid the window out
+        // first, the content stayed at the top and the terminal's bar was behind the strip.
+        .padding(.top, workspace.isFullScreen ? workspace.stripHeight : 0)
         .ignoresSafeArea()
         .background(Theme.background.ignoresSafeArea())
         // In a window the system's buttons sit over the top bar, and fade with it.

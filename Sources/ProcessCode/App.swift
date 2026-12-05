@@ -228,6 +228,8 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         ])
         titleBar = bar
         setSystemButtons(hidden: true)
+        // The content starts below the strip by its height, measured now it's in place.
+        if strip.frame.height > 0 { workspace.stripHeight = strip.frame.height }
     }
 
     /// The top bar has the window's buttons of its own in full screen, always visible, so the
