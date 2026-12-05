@@ -53,7 +53,8 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         let hosting = NSHostingView(rootView: WorkspaceView(workspace: workspace))
         // The title bar is taller than the top bar since macOS 26, and SwiftUI leaves out what it
         // would draw in the title bar's safe area, the whole top bar. The content runs under the
-        // title bar anyway, so it has no safe area there (full screen puts it back).
+        // title bar anyway, so it has no safe area there, nor in full screen, where WorkspaceView
+        // places it below the strip itself.
         hosting.safeAreaRegions = []
         window.contentView = hosting
         window.center()
@@ -202,8 +203,6 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         padding.fullScreenMinHeight = Theme.barHeight - 40
         window?.addTitlebarAccessoryViewController(padding)
         stripPadding = padding
-        // The content starts below the title bar strip there.
-        (window?.contentView as? NSHostingView<WorkspaceView>)?.safeAreaRegions = .all
     }
 
     func windowDidEnterFullScreen(_ notification: Notification) {
@@ -244,10 +243,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         leaveFullScreen()
     }
 
-    /// Again once the window is back: set only as it starts to leave, the safe area could come
-    /// back with the title bar, and SwiftUI then left the whole top bar out of the window.
     func windowDidExitFullScreen(_ notification: Notification) {
-        (window?.contentView as? NSHostingView<WorkspaceView>)?.safeAreaRegions = []
         changingMode = false
         followLayout()
     }
@@ -276,7 +272,6 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NSM
         }
         stripPadding = nil
         window?.toolbarStyle = .unified
-        (window?.contentView as? NSHostingView<WorkspaceView>)?.safeAreaRegions = []
         titleBar?.removeFromSuperview()
         titleBar = nil
         setSystemButtons(hidden: false)

@@ -746,6 +746,44 @@ final class MenuCommandTests: AppTestCase {
     }
 }
 
+/// In full screen the content starts below the title bar strip, which is in front of the window.
+final class FullScreenLayoutTests: AppTestCase {
+    /// It's placed there from the workspace's own full-screen flag, never from the window's safe
+    /// area: that changes partway into full screen, and when SwiftUI had already laid the window
+    /// out, the content stayed at the top, with the terminal's bar hidden behind the strip.
+    @MainActor
+    func testTheContentStartsBelowTheStripWhateverTheSafeArea() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let remembers = Workspace.remembersState
+        Workspace.remembersState = false
+        defer { Workspace.remembersState = remembers }
+        let workspace = Workspace(root: root, launchAgent: false)
+        defer { workspace.close() }
+        workspace.sidebarVisible = false
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1200, height: 800), styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let host = NSHostingView(rootView: WorkspaceView(workspace: workspace))
+        // As in a window, and as the safe area still is when full screen begins: none.
+        host.safeAreaRegions = []
+        window.contentView = host
+        func barTop() throws -> CGFloat {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+            host.layoutSubtreeIfNeeded()
+            func all(_ v: NSView) -> [NSView] { [v] + v.subviews.flatMap(all) }
+            // The top bar's comes first, in a window; the terminal's bar's is the last.
+            let bar = try XCTUnwrap(all(host).last { $0 is BarHoverView }, "the terminal's bar")
+            let r = bar.convert(bar.bounds, to: nil)
+            return window.frame.height - r.maxY
+        }
+        XCTAssertEqual(try barTop(), Theme.barHeight + 1, accuracy: 0.5, "in a window, below the top bar and its line")
+        workspace.isFullScreen = true
+        XCTAssertEqual(try barTop(), Theme.barHeight, accuracy: 0.5, "in full screen, below the strip, though the safe area says nothing")
+    }
+}
+
 final class LatexTests: AppTestCase {
     func testReadsLatexWorkshopRecipe() throws {
         let settings = """
