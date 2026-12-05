@@ -991,8 +991,11 @@ final class TerminalTests: AppTestCase {
         let session = TerminalSession(directory: FileManager.default.temporaryDirectory,
                                       agent: Agent(id: "test", name: "Sleeper", command: "sleep 30", installCommand: "echo installed"))
         defer { session.terminate() }
+        // The agent itself, not a command from the login shell's startup files (brew shellenv,
+        // nvm), which is busy for a moment and then gone, leaving the prompt.
         let deadline = Date().addingTimeInterval(15)
-        while !session.isBusy, Date() < deadline { RunLoop.current.run(until: Date().addingTimeInterval(0.1)) }
+        while session.running != "Sleeper", Date() < deadline { RunLoop.current.run(until: Date().addingTimeInterval(0.1)) }
+        XCTAssertEqual(session.running, "Sleeper")
         XCTAssertTrue(session.isBusy)
         session.agentMissing = true
         session.installAgent()
