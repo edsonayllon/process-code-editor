@@ -727,15 +727,16 @@ final class MenuCommandTests: AppTestCase {
         let app = NSApplication.shared
         let windows = app.windowsMenu
         let delegate = AppDelegate()
-        let menu = delegate.buildMenu()
+        let (menu, windowMenu) = delegate.buildMenu()
         XCTAssertTrue(app.windowsMenu === windows, "building the menu doesn't install any of it")
+        XCTAssertTrue(menu.items.contains { $0.submenu === windowMenu }, "the Window menu it hands back is the menu bar's")
 
         func items(_ menu: NSMenu) -> [NSMenuItem] { menu.items.flatMap { [$0] + ($0.submenu.map(items) ?? []) } }
-        let own = items(menu).filter { item in
-            guard let action = item.action else { return false }
-            return class_getInstanceMethod(AppDelegate.self, action) != nil && class_getInstanceMethod(NSObject.self, action) == nil
+        let own = items(menu).filter { $0.action.map(AppDelegate.handlesItself) ?? false }
+        for command in [#selector(AppDelegate.showOrHideSidebar(_:)), #selector(AppDelegate.toggleTerminalMaximized(_:)),
+                        #selector(AppDelegate.newTerminal(_:))] {
+            XCTAssertTrue(own.contains { $0.action == command }, "\(NSStringFromSelector(command)) is the app's own")
         }
-        XCTAssertTrue(own.contains { $0.action == #selector(AppDelegate.showOrHideSidebar(_:)) }, "⌘B's command is among them")
         for item in own {
             XCTAssertTrue(item.target === delegate, "\(item.title) (\(NSStringFromSelector(item.action!))) goes to the app")
         }
@@ -743,6 +744,16 @@ final class MenuCommandTests: AppTestCase {
         for item in items(menu) where item.action != nil && item.submenu == nil && !own.contains(item) {
             XCTAssertNil(item.target, "\(item.title) is for whatever has the focus")
         }
+    }
+
+    /// A ⌘ key reaches the focused view before the menu, and SwiftTerm hands one to the program
+    /// running in the terminal only when told to (`shouldSendCommandKeyToTerminal`). The app never
+    /// does, so ⌘B, ⌘T and the rest stay the app's even with the agent's enhanced keyboard on.
+    @MainActor
+    func testTheTerminalNeverTakesTheAppsCommandKeys() {
+        let session = TerminalSession(directory: FileManager.default.temporaryDirectory, agent: nil)
+        defer { session.terminate() }
+        XCTAssertNil(session.view.shouldSendCommandKeyToTerminal)
     }
 }
 

@@ -312,8 +312,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             NSApp.appearance = appearance == .system ? nil : NSAppearance(named: appearance == .dark ? .darkAqua : .aqua)
         }
         let menu = buildMenu()
-        NSApp.mainMenu = menu
-        NSApp.windowsMenu = menu.item(withTitle: "Window")?.submenu
+        NSApp.mainMenu = menu.main
+        NSApp.windowsMenu = menu.windows
         LeanTerminalView.installShiftReturn()
 
         for folder in launchOptions.folders { open(folder) }
@@ -425,8 +425,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     // MARK: Menu
 
-    func buildMenu() -> NSMenu {
+    /// Whether a menu command is the app's own, which its item sends straight here rather than
+    /// looking for a handler from the focused view up. On the way, a view or the window with a
+    /// method of the same name (NSWindow has toggleSidebar(_:)) would answer instead, or turn the
+    /// item off.
+    nonisolated static func handlesItself(_ action: Selector) -> Bool {
+        instancesRespond(to: action) && !NSObject.instancesRespond(to: action)
+    }
+
+    /// The menu bar, and its Window menu for `NSApp.windowsMenu`. Nothing is installed here.
+    func buildMenu() -> (main: NSMenu, windows: NSMenu) {
         let main = NSMenu()
+        var windows = NSMenu()
         func menu(_ title: String, _ build: (NSMenu) -> Void) {
             let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
             let menu = NSMenu(title: title)
@@ -437,10 +447,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         @discardableResult
         func add(_ menu: NSMenu, _ title: String, _ action: Selector?, _ key: String = "", _ modifiers: NSEvent.ModifierFlags = .command, tag: Int = 0) -> NSMenuItem {
             let item = menu.addItem(withTitle: title, action: action, keyEquivalent: key)
-            // The app's own commands go straight to it rather than looking for a handler from the
-            // focused view up. On the way, a view or the window with a method of the same name
-            // (NSWindow has toggleSidebar(_:)) would answer instead, or turn the item off.
-            if let action, AppDelegate.instancesRespond(to: action), !NSObject.instancesRespond(to: action) { item.target = self }
+            if let action, AppDelegate.handlesItself(action) { item.target = self }
             item.keyEquivalentModifierMask = modifiers
             item.tag = tag
             return item
@@ -514,8 +521,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         menu("Window") { m in
             add(m, "Minimize", #selector(NSWindow.performMiniaturize(_:)), "m")
             add(m, "Zoom", #selector(NSWindow.performZoom(_:)))
+            windows = m
         }
-        return main
+        return (main, windows)
     }
 
     private lazy var recentMenuDelegate = RecentMenuDelegate { [weak self] in self?.recents ?? [] } open: { [weak self] in self?.open($0) }
