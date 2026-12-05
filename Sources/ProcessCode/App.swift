@@ -306,8 +306,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         launchOptions = LaunchOptions(arguments: Array(CommandLine.arguments.dropFirst()))
-        // A window set up for a picture leaves no trace in what the app remembers.
-        Workspace.remembersState = launchOptions.snapshot == nil
+        // A window set up for a picture or a check leaves no trace in what the app remembers.
+        Workspace.remembersState = launchOptions.snapshot == nil && !launchOptions.pressSidebarKey
         Workspace.openWorkspaces = { [weak self] in self?.controllers.map(\.workspace) ?? [] }
         Settings.shared.applyAppearance()
         if let appearance = launchOptions.appearance {
