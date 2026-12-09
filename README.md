@@ -94,6 +94,17 @@ open -a "Process Code" ~/Documents/GitHub/my-project
 
 ```sh
 gh pr create --base release --head main --fill   # bring main into release; the PR shows the coming version and notes
+gh pr merge --merge                               # the Mac cuts the release within about 10 minutes
+```
+
+Merging is the whole release. A watcher on the Mac that holds the signing keys
+(`~/Scripts/mac-release/release-watch.sh`, run every 10 minutes by the LaunchAgent `com.edson.mac-release`) sees
+`release` move, and runs `scripts/release.sh` in its own clone of the repo: test, build, notarise, tag vX.Y.Z and
+publish the DMG and its feed on GitHub. It only pulls from GitHub, so nothing there can start anything on the Mac.
+Its log is `~/Library/Logs/mac-release.log`; it notifies when a release is out, and when one has failed three
+times, after which the release is cut by hand:
+
+```sh
 git switch release && git pull
 ./scripts/release.sh --dry-run   # the version and notes the commits since the last tag would give
 ./scripts/release.sh             # test, build, notarise, tag vX.Y.Z and publish the DMG and its feed on GitHub
