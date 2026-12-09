@@ -1,0 +1,71 @@
+/* One palette for the whole app: the Mac app's Theme.swift, light and dark. */
+:root {
+  --bg: #ffffff; --sidebar: #f5f6f5; --panel: #f5f6f5; --border: #dcdfdd; --selection: #dfe2fd;
+  --text: #1f2328; --secondary: #59636e; --tertiary: #68717c; --accent: #4f5bd5; --accent-fill: #4f5bd5;
+  --added: #1a7f37; --modified: #9a6700; --deleted: #cf222e;
+  --s-comment: #59636e; --s-string: #0a3069; --s-constant: #0550ae; --s-keyword: #cf222e;
+  --s-type: #953800; --s-function: #8250df; --s-tag: #116329;
+  --plate: rgba(31, 35, 40, 0.1); --hover: rgba(31, 35, 40, 0.05); --track: rgba(31, 35, 40, 0.05);
+  --radius: 8px; --small-radius: 6px; --bar: 44px; --terminal-bar: 36px; --row: 26px;
+  --code-font: "Cascadia Mono", "Cascadia Code", Consolas, ui-monospace, monospace;
+  --code-size: 13px;
+  --ui-font: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #252726; --sidebar: #151716; --panel: #2b2d2c; --border: #3a3e3c; --selection: #343a66;
+    --text: #dcdfdd; --secondary: #a5aaa7; --tertiary: #8a8f8c; --accent: #b1b9f9; --accent-fill: #6f7ae8;
+    --added: #75df8f; --modified: #e8be62; --deleted: #ff7b72;
+    --s-comment: #8b949e; --s-string: #a5d6ff; --s-constant: #79c0ff; --s-keyword: #ff7b72;
+    --s-type: #ffa657; --s-function: #d2a8ff; --s-tag: #7ee787;
+    --plate: rgba(220, 223, 221, 0.1); --hover: rgba(220, 223, 221, 0.05); --track: rgba(220, 223, 221, 0.05);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #252726; --sidebar: #151716; --panel: #2b2d2c; --border: #3a3e3c; --selection: #343a66;
+  --text: #dcdfdd; --secondary: #a5aaa7; --tertiary: #8a8f8c; --accent: #b1b9f9; --accent-fill: #6f7ae8;
+  --added: #75df8f; --modified: #e8be62; --deleted: #ff7b72;
+  --s-comment: #8b949e; --s-string: #a5d6ff; --s-constant: #79c0ff; --s-keyword: #ff7b72;
+  --s-type: #ffa657; --s-function: #d2a8ff; --s-tag: #7ee787;
+  --plate: rgba(220, 223, 221, 0.1); --hover: rgba(220, 223, 221, 0.05); --track: rgba(220, 223, 221, 0.05);
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html, body, #app { margin: 0; height: 100%; overflow: hidden; }
+body { background: var(--bg); color: var(--text); font: 13px/1.4 var(--ui-font); -webkit-font-smoothing: antialiased; user-select: none; }
+button { font: inherit; color: inherit; }
+input, select, textarea { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: var(--small-radius); padding: 5px 8px; }
+input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+::selection { background: var(--selection); }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-thumb { background: var(--plate); border-radius: 5px; border: 2px solid transparent; background-clip: padding-box; }
+::-webkit-scrollbar-corner { background: transparent; }
+
+.icon-button { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border: 0; border-radius: var(--small-radius); background: transparent; color: var(--secondary); cursor: default; }
+.icon-button:hover { background: var(--hover); color: var(--text); }
+.icon-button.active { background: var(--plate); color: var(--text); }
+.icon-button:disabled { opacity: 0.4; }
+.button { border: 1px solid var(--border); background: var(--bg); border-radius: var(--small-radius); padding: 5px 12px; cursor: default; }
+.button:hover { background: var(--hover); }
+.button.primary { background: var(--accent-fill); border-color: var(--accent-fill); color: #fff; }
+.button.primary:hover { filter: brightness(1.08); }
+.button:disabled { opacity: 0.5; }
+.track { display: inline-flex; gap: 2px; padding: 2px; border-radius: 999px; background: var(--track); border: 1px solid var(--hover); }
+.pill { border: 0; background: transparent; border-radius: 999px; padding: 3px 10px; color: var(--secondary); cursor: default; white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; }
+.pill:hover { background: var(--hover); color: var(--text); }
+.pill.selected { background: var(--bg); color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,0.12), 0 0 0 1px var(--border); }
+.git-modified, .git-renamed { color: var(--modified); }
+.git-added, .git-untracked { color: var(--added); }
+.git-deleted, .git-conflicted { color: var(--deleted); }
+.git-ignored { color: var(--tertiary); }
+.t-comment { color: var(--s-comment); }
+.t-string, .t-link { color: var(--s-string); }
+.t-number, .t-constant, .t-attribute, .t-heading { color: var(--s-constant); }
+.t-heading { font-weight: 600; }
+.t-keyword { color: var(--s-keyword); }
+.t-type, .t-emphasis { color: var(--s-type); }
+.t-function { color: var(--s-function); }
+.t-tag { color: var(--s-tag); }

@@ -1,0 +1,50 @@
+[package]
+name = "process-code"
+version = "0.0.0"
+description = "A small editor for working alongside a coding agent"
+edition = "2021"
+license = "MIT"
+
+[lib]
+name = "process_code_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[features]
+# The updater is on in every real build. Off, the rest can be type-checked for Windows from a Mac
+# (`cargo check --target x86_64-pc-windows-msvc --no-default-features`), since the updater's TLS
+# needs the Windows SDK's C headers to build.
+default = ["updater"]
+updater = ["dep:tauri-plugin-updater"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["protocol-asset"] }
+tauri-plugin-dialog = "2"
+tauri-plugin-single-instance = "2"
+tauri-plugin-updater = { version = "2", optional = true }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+portable-pty = "0.9"
+notify = "8"
+trash = "5"
+sha2 = "0.10"
+dunce = "1"
+dirs = "6"
+chrono = { version = "0.4", features = ["serde"] }
+comrak = { version = "0.39", default-features = false }
+sysinfo = { version = "0.37", default-features = false, features = ["system"] }
+
+[target.'cfg(windows)'.dependencies]
+winreg = "0.55"
+
+[dev-dependencies]
+tempfile = "3"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

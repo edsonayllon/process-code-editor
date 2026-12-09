@@ -43,6 +43,14 @@ used for in that setup, in a 4 MB app that idles around 60 MB of memory instead 
 Settings are deliberately few: light, dark or the system's, the code font and its size, which agent starts, and
 a button that checks for a new version.
 
+## Windows
+
+A Windows version is in [`windows/`](windows/README.md): the same terminal, file tree, editor, drafts,
+projects window and previews, built with Tauri on WebView2, with xterm.js on ConPTY for the terminal.
+It's a second front end, not a recompile, and it shares this app's version and releases. Shortcuts
+use Ctrl for ⌘, except that inside the terminal plain Ctrl+letter goes to the shell; its README has
+the full table, how to build it, and how its releases are cut on the Windows PC.
+
 ## Requirements
 
 - macOS 27 or later, and Xcode's command line tools to build.
