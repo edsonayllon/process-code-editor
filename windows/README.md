@@ -32,7 +32,10 @@ Most of this also builds and runs on a Mac (`npm run tauri dev`), which is how i
 Mac, the Windows-only code type-checks with `rustup target add x86_64-pc-windows-msvc`, LLVM's
 `llvm-rc` on the PATH (`brew install llvm`), and
 `cargo check --target x86_64-pc-windows-msvc --no-default-features`. That leaves out the updater,
-whose TLS needs the Windows SDK's headers. The
+whose TLS needs the Windows SDK's headers. The whole installer also cross-builds on a Mac, unsigned:
+`brew install llvm nsis`, `cargo install --locked cargo-xwin`, then with LLVM on the PATH,
+`XWIN_ACCEPT_LICENSE=1 npx tauri build --runner cargo-xwin --target x86_64-pc-windows-msvc`
+(the first run downloads Microsoft's SDK and runtime, about 1 GB, under their licence). The
 front end alone opens in a browser with sample data, for looking at the layout:
 `npm run dev`, then `http://localhost:1420/?view=workspace&root=C:%5Cdemo&open=README.md&mode=split`
 (or `?view=projects`, and `&appearance=dark`).
