@@ -4,9 +4,9 @@
 # no GitHub access: semantic-release runs dry against a throwaway copy of this repository, with only the
 # plugins that read commits, so nothing is built, tagged or pushed.
 #
-#   scripts/release-preview.sh            # in a checkout of the merge (what the workflow does)
+#   scripts/release-preview.sh            # on main, before merging it into release
 #
-# The workflow .github/workflows/release-preview.yml runs it on pull requests into release and posts the result.
+# Run it on the Mac; nothing runs it on GitHub.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source scripts/timeout.sh
